@@ -1,0 +1,442 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --font-sans: 'IBM Plex Sans', Cantarell, system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* GNOME 51 / Libadwaita Light Tokens */
+  --adw-window-bg: #fafafb;
+  --adw-sidebar-bg: #ebebee;
+  --adw-headerbar-bg: #fafafb;
+  --adw-card-bg: #ffffff;
+  --adw-card-hover: #f5f5f7;
+  --adw-card-alt: #f3f3f6;
+  --adw-popover-bg: #ffffff;
+  --adw-input-bg: #f1f1f4;
+
+  --adw-fg: rgba(0, 0, 6, 0.88);
+  --adw-fg-muted: rgba(0, 0, 6, 0.58);
+  --adw-fg-subtle: rgba(0, 0, 6, 0.42);
+
+  --adw-border: rgba(0, 0, 6, 0.12);
+  --adw-hairline: rgba(0, 0, 6, 0.08);
+
+  --adw-accent: #3584e4;
+  --adw-accent-hover: #2d76d0;
+  --adw-accent-text: #1c71d8;
+  --adw-accent-soft: rgba(53, 132, 228, 0.13);
+
+  --adw-success: #26a269;
+  --adw-success-soft: rgba(38, 162, 105, 0.12);
+  --adw-warning: #ae7b03;
+  --adw-warning-soft: rgba(229, 165, 10, 0.15);
+  --adw-error: #c01c28;
+  --adw-error-soft: rgba(224, 27, 36, 0.12);
+  --adw-orange: #e66100;
+  --adw-purple: #813d9c;
+  --adw-purple-soft: rgba(129, 61, 156, 0.13);
+
+  --adw-shadow-card: 0 1px 2px rgba(0, 0, 6, 0.04), 0 0 0 1px rgba(0, 0, 6, 0.07);
+  --adw-shadow-popover: 0 6px 20px rgba(0, 0, 6, 0.12), 0 0 0 1px rgba(0, 0, 6, 0.08);
+  --adw-switch-track: rgba(0, 0, 6, 0.18);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* GNOME 51 / Libadwaita Dark Tokens */
+    --adw-window-bg: #222226;
+    --adw-sidebar-bg: #2b2b30;
+    --adw-headerbar-bg: #222226;
+    --adw-card-bg: #2e2e34;
+    --adw-card-hover: #36363d;
+    --adw-card-alt: #27272c;
+    --adw-popover-bg: #36363e;
+    --adw-input-bg: #242429;
+
+    --adw-fg: rgba(255, 255, 255, 0.94);
+    --adw-fg-muted: rgba(255, 255, 255, 0.68);
+    --adw-fg-subtle: rgba(255, 255, 255, 0.48);
+
+    --adw-border: rgba(255, 255, 255, 0.14);
+    --adw-hairline: rgba(255, 255, 255, 0.09);
+
+    --adw-accent: #3584e4;
+    --adw-accent-hover: #4b94ec;
+    --adw-accent-text: #78aeed;
+    --adw-accent-soft: rgba(120, 174, 237, 0.18);
+
+    --adw-success: #57e389;
+    --adw-success-soft: rgba(87, 227, 137, 0.14);
+    --adw-warning: #f8e45c;
+    --adw-warning-soft: rgba(245, 194, 17, 0.16);
+    --adw-error: #ff7b63;
+    --adw-error-soft: rgba(246, 97, 81, 0.16);
+    --adw-orange: #ffbe6f;
+    --adw-purple: #dc8add;
+    --adw-purple-soft: rgba(220, 138, 221, 0.18);
+
+    --adw-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.09);
+    --adw-shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.44), 0 0 0 1px rgba(255, 255, 255, 0.11);
+    --adw-switch-track: rgba(255, 255, 255, 0.24);
+  }
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--adw-window-bg);
+    color: var(--adw-fg);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background-color: var(--adw-window-bg);
+    color: var(--adw-fg);
+    margin: 0;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Remove native browser spin arrows on numeric inputs (Isobar uses Adw +/- controls) */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* GNOME Libadwaita Surfaces & Boxed Lists */
+.adw-card {
+  background-color: var(--adw-card-bg);
+  border-radius: 12px;
+  box-shadow: var(--adw-shadow-card);
+}
+
+.adw-boxed-list {
+  background-color: var(--adw-card-bg);
+  border-radius: 12px;
+  box-shadow: var(--adw-shadow-card);
+  overflow: hidden;
+}
+
+.adw-boxed-list > .adw-row + .adw-row,
+.adw-boxed-list > div + div {
+  border-top: 1px solid var(--adw-hairline);
+}
+
+.adw-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  padding: 8px 14px;
+}
+
+.adw-input-inline {
+  background-color: var(--adw-input-bg);
+  color: var(--adw-fg);
+  border: 1px solid var(--adw-hairline);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 13px;
+  transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.adw-input-inline:hover:not(:disabled) {
+  border-color: var(--adw-border);
+  background-color: var(--adw-card-hover);
+}
+
+.adw-input-inline:focus {
+  outline: none;
+  border-color: var(--adw-accent);
+  box-shadow: 0 0 0 2px var(--adw-accent-soft);
+}
+
+.adw-input {
+  background-color: var(--adw-input-bg);
+  color: var(--adw-fg);
+  border: 1px solid var(--adw-hairline);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.adw-input:hover:not(:disabled) {
+  border-color: var(--adw-border);
+}
+
+.adw-input:focus {
+  outline: none;
+  border-color: var(--adw-accent);
+  box-shadow: 0 0 0 2px var(--adw-accent-soft);
+}
+
+.adw-input:disabled,
+.adw-input-inline:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Interactive Buttons & Controls */
+.adw-btn-primary {
+  background-color: var(--adw-accent);
+  color: #ffffff;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    transform 100ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 140ms ease;
+}
+
+.adw-btn-primary:hover:not(:disabled) {
+  background-color: var(--adw-accent-hover);
+}
+
+.adw-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.adw-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.adw-btn-secondary {
+  background-color: var(--adw-card-alt);
+  color: var(--adw-fg);
+  border: 1px solid var(--adw-hairline);
+  border-radius: 8px;
+  font-weight: 500;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    transform 100ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 140ms ease;
+  cursor: pointer;
+}
+
+.adw-btn-secondary:hover:not(:disabled) {
+  background-color: var(--adw-card-hover);
+  border-color: var(--adw-border);
+}
+
+.adw-btn-secondary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.adw-btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.adw-icon-btn {
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    color 140ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 140ms ease;
+}
+
+.adw-icon-btn:hover:not(:disabled) {
+  background-color: var(--adw-card-hover);
+  color: var(--adw-fg) !important;
+}
+
+.adw-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.adw-nav-item {
+  cursor: pointer;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    color 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.adw-nav-item:not([data-active="true"]):hover {
+  background-color: rgba(128, 128, 145, 0.12) !important;
+}
+
+.adw-menu-item {
+  cursor: pointer;
+  transition: background-color 130ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.adw-menu-item:hover {
+  background-color: var(--adw-card-hover);
+}
+
+.adw-spin-wrapper {
+  background-color: var(--adw-input-bg);
+  border: 1px solid var(--adw-hairline);
+  border-radius: 8px;
+  transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.adw-spin-wrapper:hover {
+  border-color: var(--adw-border);
+}
+
+.adw-spin-wrapper:focus-within {
+  border-color: var(--adw-accent);
+  box-shadow: 0 0 0 2px var(--adw-accent-soft);
+}
+
+.adw-spin-btn {
+  cursor: pointer;
+  color: var(--adw-fg-muted);
+  transition: background-color 130ms ease, color 130ms ease, opacity 130ms ease;
+}
+
+.adw-spin-btn:hover:not(:disabled) {
+  background-color: var(--adw-card-hover);
+  color: var(--adw-fg);
+}
+
+.adw-spin-btn:active:not(:disabled) {
+  background-color: var(--adw-accent-soft);
+  color: var(--adw-accent-text);
+}
+
+.adw-spin-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.adw-tab-btn {
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.adw-tab-btn:not([aria-selected="true"]):hover {
+  background-color: var(--adw-card-hover);
+  color: var(--adw-fg) !important;
+}
+
+/* KaTeX scientific typesetting integration */
+.adw-math-block .katex-display {
+  margin: 0.2rem 0;
+  text-align: left;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}
+
+.adw-math-block .katex {
+  font-size: 1.03em;
+  color: var(--adw-accent-text);
+}
+
+.adw-math-inline .katex {
+  font-size: 0.96em;
+  color: inherit;
+}
+
+/* Custom Adwaita GtkScale range input */
+input[type="range"].adw-scale {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--adw-switch-track);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].adw-scale::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid var(--adw-accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+input[type="range"].adw-scale::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+  box-shadow: 0 0 0 4px var(--adw-accent-soft), 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+input[type="range"].adw-scale::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid var(--adw-accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 120ms ease;
+}
+
+input[type="range"].adw-scale::-moz-range-thumb:hover {
+  transform: scale(1.1);
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--adw-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  aside[aria-label="Navegação de módulos"],
+  header,
+  .adw-no-print {
+    display: none !important;
+  }
+
+  body,
+  html {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  main {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+
+  .adw-card,
+  .adw-boxed-list {
+    box-shadow: none !important;
+    border: 1px solid #d1d5db !important;
+    break-inside: avoid;
+  }
+}

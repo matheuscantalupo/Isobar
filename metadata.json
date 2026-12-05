@@ -1,0 +1,6 @@
+{
+  "name": "CoolTools",
+  "description": "Suíte termodinâmica de refrigeração e HVAC/R (antigo CoolPack) com empacotamento nativo para Linux .AppImage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

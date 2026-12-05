@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3584e4"/>
+      <stop offset="100%" stop-color="#1a5fb4"/>
+    </linearGradient>
+    <linearGradient id="cardGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#241f31"/>
+      <stop offset="100%" stop-color="#1c1927"/>
+    </linearGradient>
+  </defs>
+  <!-- GNOME HIG rounded squircle base shadow + tile -->
+  <rect x="18" y="24" width="220" height="216" rx="44" fill="#0d2a52" opacity="0.5"/>
+  <rect x="18" y="16" width="220" height="216" rx="44" fill="url(#bgGrad)"/>
+  <rect x="28" y="26" width="200" height="196" rx="34" fill="url(#cardGrad)" stroke="#62a0ea" stroke-opacity="0.35" stroke-width="2"/>
+  <!-- P-h Saturation Dome -->
+  <path d="M56 186 C74 102, 102 68, 130 68 C156 68, 182 104, 200 186" fill="none" stroke="#62a0ea" stroke-width="6" stroke-linecap="round"/>
+  <!-- Isobaric Cycle Lines (High & Low Pressure Isobars) -->
+  <path d="M74 158 L164 158 L184 98 L94 98 Z" fill="#f6d32d" fill-opacity="0.08" stroke="#f6d32d" stroke-width="6.5" stroke-linejoin="round"/>
+  <!-- Cycle State Vertices -->
+  <circle cx="74" cy="158" r="8" fill="#f6d32d"/>
+  <circle cx="164" cy="158" r="8" fill="#f6d32d"/>
+  <circle cx="184" cy="98" r="8" fill="#ff7800"/>
+  <circle cx="94" cy="98" r="8" fill="#33d17a"/>
+</svg>

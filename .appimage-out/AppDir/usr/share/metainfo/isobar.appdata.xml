@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.isobar.Isobar</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Isobar</name>
+  <summary>Suíte termodinâmica de engenharia para refrigeração e HVAC/R</summary>
+  <description>
+    <p>
+      Isobar é uma suíte completa de engenharia termodinâmica para projetos e análises de sistemas
+      de refrigeração e climatização, reunindo ciclos de 1 e 2 estágios, cascata, líquido bombeado,
+      diagramas log(P)-h e T-s, fluidos secundários, psicrometria, dimensionamento de tubulações e
+      trocadores de calor, válvulas de expansão, carga térmica e diagnóstico em campo.
+    </p>
+  </description>
+  <launchable type="desktop-id">isobar.desktop</launchable>
+  <provides>
+    <binary>AppRun</binary>
+  </provides>
+  <releases>
+    <release version="2.1.1" date="2026-12-05">
+      <description>
+        <p>Servidor HTTP/XDG nativo compilado em C (zero dependência de Node.js/Python na execução), padronização de licenciamento MIT + THIRD_PARTY_NOTICES.md, documentação completa de build/testes e pacote fonte reproduzível.</p>
+      </description>
+    </release>
+    <release version="2.1.0" date="2026-12-04">
+      <description>
+        <p>Refinamento de tipografia científica (KaTeX offline e subscritos semânticos), melhorias em controles e tooltips, integração Gear Lever e modal voluntário Pix.</p>
+      </description>
+    </release>
+    <release version="2.0.0" date="2026-12-03" />
+  </releases>
+</component>
