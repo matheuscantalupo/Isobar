@@ -162,6 +162,23 @@ test('Express server security: blocks DNS rebinding, cross-origin CSRF, unauthen
   const unauthRebuildSource = await fetch(`${baseUrl}/api/source/download?rebuild=1`);
   assert.equal(unauthRebuildSource.status, 401);
 
+  // 6b) Direct browser download GET links succeed even with Sec-Fetch-Site: cross-site (e.g. clicked from AI Studio),
+  //     while sensitive persistence GET and ?rebuild=1 remain blocked.
+  const crossSiteBootstrap = await fetch(`${baseUrl}/api/persistence/bootstrap`, {
+    headers: { 'Sec-Fetch-Site': 'cross-site' },
+  });
+  assert.equal(crossSiteBootstrap.status, 403);
+
+  const crossSiteRebuild = await fetch(`${baseUrl}/api/appimage/download?rebuild=1`, {
+    headers: { 'Sec-Fetch-Site': 'cross-site' },
+  });
+  assert.equal(crossSiteRebuild.status, 403);
+
+  const crossSiteChecksums = await fetch(`${baseUrl}/api/checksums/download`, {
+    headers: { 'Sec-Fetch-Site': 'cross-site' },
+  });
+  assert.notEqual(crossSiteChecksums.status, 403);
+
   // 7) Production mode completely disables build endpoint even with valid token
   const { app: prodApp } = await createIsobarApp({
     adminToken,

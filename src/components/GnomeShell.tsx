@@ -4,6 +4,7 @@ import {
   BarChart3,
   BookOpen,
   CheckCircle2,
+  Download,
   Droplets,
   FileDown,
   Flame,
@@ -111,6 +112,25 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [refsOpen, setRefsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [devArtifactsAvailable, setDevArtifactsAvailable] = useState(false);
+
+  useEffect(() => {
+    if (!aboutOpen) return;
+    let active = true;
+    fetch('/api/appimage/info', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { status?: { built?: boolean } } | null) => {
+        if (active && data?.status?.built) {
+          setDevArtifactsAvailable(true);
+        }
+      })
+      .catch(() => {
+        /* Standalone offline AppImage does not expose dev build routes */
+      });
+    return () => {
+      active = false;
+    };
+  }, [aboutOpen]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -693,6 +713,45 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
               atômica em diretórios XDG (~/.config/isobar/ e ~/.local/share/isobar/), comparador de cenários,
               relatórios técnicos em PDF e fundamentação bibliográfica auditável.
             </p>
+            {devArtifactsAvailable && (
+              <div
+                className="mt-4 rounded-xl p-3 text-left"
+                style={{
+                  backgroundColor: 'var(--adw-card-alt)',
+                  border: '1px solid var(--adw-border)',
+                }}
+              >
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--adw-fg-muted)' }}>
+                  Pacotes 2.1.2-rc.1 (Download Direto)
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <a
+                    href="/api/appimage/download"
+                    download="Isobar-2.1.2-rc.1-x86_64.AppImage"
+                    className="adw-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold no-underline"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>AppImage x86_64</span>
+                  </a>
+                  <a
+                    href="/api/source/download"
+                    download="Isobar-2.1.2-rc.1-source.zip"
+                    className="adw-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold no-underline"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Código-Fonte (.zip)</span>
+                  </a>
+                  <a
+                    href="/api/checksums/download"
+                    download="Isobar-2.1.2-rc.1-SHA256SUMS.txt"
+                    className="adw-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold no-underline"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>SHA256SUMS.txt</span>
+                  </a>
+                </div>
+              </div>
+            )}
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"

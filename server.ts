@@ -484,7 +484,9 @@ export async function createIsobarApp(options: ServerSecurityOptions = {}): Prom
     const fetchSite = typeof req.headers['sec-fetch-site'] === 'string'
       ? req.headers['sec-fetch-site'].toLowerCase()
       : '';
-    if ((isApi || isMutating) && fetchSite === 'cross-site') {
+    const isSensitiveGet =
+      req.path.startsWith('/api/persistence/') || req.query.rebuild === '1';
+    if ((isMutating || isSensitiveGet) && fetchSite === 'cross-site') {
       res.status(403).json({ error: 'Requisição cross-site bloqueada.' });
       return;
     }
