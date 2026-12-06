@@ -18,6 +18,11 @@
     <binary>AppRun</binary>
   </provides>
   <releases>
+    <release version="2.1.2-rc.1" date="2026-12-06">
+      <description>
+        <p>Release Candidate: resolução do conflito Vite/esbuild para npm ci limpo, remoção de dependências não utilizadas, textos integrais de licenças em licenses/, endurecimento de segurança do servidor de desenvolvimento (127.0.0.1, proteção Host/Origin/CSRF e token administrativo), empacotamento estrito AppImage Type 2, fluxo CI e pacote fonte reproduzível.</p>
+      </description>
+    </release>
     <release version="2.1.1" date="2026-12-05">
       <description>
         <p>Servidor HTTP/XDG nativo compilado em C (zero dependência de Node.js/Python na execução), padronização de licenciamento MIT + THIRD_PARTY_NOTICES.md, documentação completa de build/testes e pacote fonte reproduzível.</p>

@@ -2,7 +2,15 @@ node_modules/
 build/
 dist/
 coverage/
+.appimage-out/
+.backup-*/
+.playwright-cli/
+*.AppImage
+*.zip
+*.tar.gz
 .DS_Store
 *.log
+*.tmp
+server.js
 .env*
 !.env.example

@@ -41,7 +41,7 @@ export interface CycleInput {
   recirculationRatio?: number; // n = 1.5 .. 6.0
   pumpDeltaPBar?: number; // Liquid overfeed pump head [bar]
   pumpEfficiency?: number; // 0.35 .. 0.85
-  // Advanced pressure drops & non-adiabatic compressor heat loss (CoolPack parity)
+  // Advanced pressure drops & non-adiabatic compressor heat loss (industrial reference parity)
   suctionDropBar?: number; // Suction line pressure drop ΔP_suc [bar]
   condenserDropBar?: number; // Discharge/condenser pressure drop ΔP_desc [bar]
   compressorHeatLossFrac?: number; // Shell heat loss fraction f_Q (0 .. 0.35)

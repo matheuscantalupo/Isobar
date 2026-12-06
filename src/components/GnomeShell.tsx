@@ -682,10 +682,10 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
               </svg>
             </div>
             <h2 id="about-isobar-title" className="text-lg font-bold" style={{ color: 'var(--adw-fg)' }}>
-              Isobar 2.1.1
+              Isobar 2.1.2-rc.1
             </h2>
             <p className="mt-0.5 font-mono text-xs" style={{ color: 'var(--adw-fg-muted)' }}>
-              Versão 2.1.1 · Motor CoolProp {coolpropStatus.version ?? '8.0.1dev'} Offline
+              Versão 2.1.2-rc.1 · Motor CoolProp {coolpropStatus.version ?? '8.0.1dev'} Offline
             </p>
             <p className="mt-3 text-[13px] leading-relaxed" style={{ color: 'var(--adw-fg-muted)' }}>
               Suíte offline de engenharia de refrigeração com equações de estado Helmholtz (CoolProp HEOS/VLE

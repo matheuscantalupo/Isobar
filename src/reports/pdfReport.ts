@@ -372,7 +372,7 @@ export async function generateTechnicalPdfReport(
     pdf.setTextColor(255, 255, 255);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(13);
-    pdf.text(sanitizePdfText(options.reportTitle || 'ISOBAR 2.1.1 — RELATÓRIO TÉCNICO'), marginX, 9.5);
+    pdf.text(sanitizePdfText(options.reportTitle || 'ISOBAR 2.1.2-RC.1 — RELATÓRIO TÉCNICO'), marginX, 9.5);
 
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(8.5);
@@ -513,7 +513,7 @@ export async function generateTechnicalPdfReport(
     );
     drawKeyValueGrid([
       ['Projeto / Unidade', options.projectName || 'Não especificado'],
-      ['Responsável Técnico', options.authorName || 'Engenharia / Isobar 2.1.1'],
+      ['Responsável Técnico', options.authorName || 'Engenharia / Isobar 2.1.2-rc.1'],
       ['Sistema de Unidades', `${options.unitSystem} (${pUnitLabel})`],
       ['Datum Entalpia / Entropia', options.enthalpyDatum === 'IIR' ? 'IIR (0 °C)' : 'ASHRAE (-40 °C)'],
       [
@@ -664,7 +664,7 @@ export async function generateTechnicalPdfReport(
     pdf.setFontSize(7.5);
     pdf.setTextColor(100, 116, 139);
     pdf.text(
-      sanitizePdfText('Isobar 2.1.1 · Suíte Termodinâmica Offline (CoolProp 8.0 HEOS · Persistência XDG)'),
+      sanitizePdfText('Isobar 2.1.2-rc.1 · Suíte Termodinâmica Offline (CoolProp 8.0 HEOS · Persistência XDG)'),
       marginX,
       pageH - 8.5
     );
@@ -675,7 +675,7 @@ export async function generateTechnicalPdfReport(
 
   const slug = options.activeTab.replace(/[^a-z0-9_-]/gi, '_');
   const dateTag = new Date().toISOString().slice(0, 10);
-  const filename = `isobar-2.1.1-${slug}-${dateTag}.pdf`;
+  const filename = `isobar-2.1.2-rc.1-${slug}-${dateTag}.pdf`;
   pdf.save(filename);
 
   return { filename, pageCount, chartsIncluded: charts.length };

@@ -132,7 +132,7 @@ test('isobar-server C binary: compiles cleanly, runs without Node/Python PATH, e
   fs.mkdirSync(xdgHome, { recursive: true });
 
   // Prepare representative static dist/ files + an outside secret & symlink escape probe
-  fs.writeFileSync(path.join(distDir, 'index.html'), '<!doctype html><title>Isobar 2.1.1</title>');
+  fs.writeFileSync(path.join(distDir, 'index.html'), '<!doctype html><title>Isobar 2.1.2-rc.1</title>');
   fs.writeFileSync(path.join(distDir, 'wasm', 'coolprop.wasm'), Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
   fs.writeFileSync(path.join(distDir, 'app.woff2'), Buffer.from('wOF2TEST'));
   const outsideSecret = path.join(tmpRoot, 'outside-secret.txt');
@@ -177,7 +177,7 @@ test('isobar-server C binary: compiles cleanly, runs without Node/Python PATH, e
     const idxRes = await fetch(`http://127.0.0.1:${srv1.port}/`);
     assert.equal(idxRes.status, 200);
     assert.match(idxRes.headers.get('content-type') || '', /text\/html/);
-    assert.match(await idxRes.text(), /Isobar 2\.1\.1/);
+    assert.match(await idxRes.text(), /Isobar 2\.1\.2-rc\.1/);
 
     const wasmRes = await fetch(`http://127.0.0.1:${srv1.port}/wasm/coolprop.wasm`);
     assert.equal(wasmRes.status, 200);

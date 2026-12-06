@@ -6,8 +6,8 @@ import zlib from 'node:zlib';
 
 const ROOT_DIR = process.cwd();
 const OUT_DIR = path.join(ROOT_DIR, '.appimage-out');
-const OUT_ZIP = path.join(OUT_DIR, 'Isobar-2.1.1-source.zip');
-const PREFIX = 'Isobar-2.1.1-source';
+const OUT_ZIP = path.join(OUT_DIR, 'Isobar-2.1.2-rc.1-source.zip');
+const PREFIX = 'Isobar-2.1.2-rc.1-source';
 
 const EXCLUDED_TOP = new Set([
   '.git',
@@ -80,9 +80,9 @@ function collectFiles(dir, relBase = '', out = []) {
 }
 
 function buildZipBuffer(files) {
-  // Deterministic DOS timestamp: 2026-12-05 12:00:00
+  // Deterministic DOS timestamp: 2026-12-06 12:00:00
   const dosTime = (12 << 11) | (0 << 5) | 0;
-  const dosDate = ((2026 - 1980) << 9) | (12 << 5) | 5;
+  const dosDate = ((2026 - 1980) << 9) | (12 << 5) | 6;
 
   const localChunks = [];
   const centralChunks = [];

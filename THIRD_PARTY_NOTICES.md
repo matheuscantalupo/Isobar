@@ -1,82 +1,92 @@
-# Avisos e Licenças de Terceiros — Isobar 2.1.1
+# Avisos e Licenças de Terceiros — Isobar 2.1.2-rc.1
 
-Este documento registra todas as bibliotecas, motores científicos, fontes tipográficas e componentes de infraestrutura de terceiros utilizados na compilação, nos testes ou na distribuição do **Isobar 2.1.1**. Cada componente permanece regido exclusivamente por sua própria licença original.
+Este documento registra todas as bibliotecas diretas e transitivas empacotadas, motores científicos, fontes tipográficas e ferramentas de build/teste utilizadas pelo **Isobar 2.1.2-rc.1**. Cada componente permanece regido exclusivamente por sua própria licença original, cujo texto integral acompanha o código-fonte em [`licenses/`](./licenses/) e o AppImage em `usr/share/doc/isobar/licenses/`.
 
 ---
 
 ## 1. Motor Termodinâmico e Científico (Empacotado Offline)
 
-| Componente | Versão | Licença | Origem / Autores | Papel no Isobar |
-| --- | --- | --- | --- | --- |
-| **CoolProp** (`coolprop-node` / `coolprop.wasm`) | `1.1.0` (CoolProp `8.0.1dev` WASM) | **MIT** | Ian H. Bell, Jorrit Wronski, Sylvain Quoilin, Vincent Lemort; wrapper Node por Craig Zych (`https://coolprop.org/`) | Equações de estado multiparamétricas HEOS, equilíbrio VLE e ar úmido (`HAPropsSI`) offline |
+| Componente | Versão | Licença | Origem / Autores | Texto Integral | Papel no Isobar |
+| --- | --- | --- | --- | --- | --- |
+| **CoolProp** (`public/wasm/coolprop.wasm` / `.js`) | `8.0.1dev` (WASM) | **MIT** | Ian H. Bell, Jorrit Wronski, Sylvain Quoilin, Vincent Lemort (`https://coolprop.org/`) | [`licenses/MIT-CoolProp.txt`](./licenses/MIT-CoolProp.txt) | Equações de estado multiparamétricas HEOS, VLE e ar úmido (`HAPropsSI`) offline |
+| `coolprop-node` | `1.1.0` | **MIT** | Craig Zych | [`licenses/MIT-CoolProp-node.txt`](./licenses/MIT-CoolProp-node.txt) | Wrapper de execução Node para testes científicos (`src/thermo/thermo.test.ts`) |
 
 ---
 
-## 2. Bibliotecas Frontend e Relatórios (Empacotadas no `dist/`)
+## 2. Bibliotecas Frontend, Relatórios e Dependências Transitivas Empacotadas (`dist/`)
 
-| Pacote | Versão instalada | Licença | Autores / Origem | Uso |
-| --- | --- | --- | --- | --- |
-| `react` | `19.3.1` | **MIT** | Meta Platforms, Inc. e colaboradores | Interface reativa |
-| `react-dom` | `19.3.1` | **MIT** | Meta Platforms, Inc. e colaboradores | Renderização DOM |
-| `katex` | `0.19.1` | **MIT** | Khan Academy e colaboradores | Renderização matemática offline |
-| `jspdf` | `4.2.1` | **MIT** | James Hall / Parallax e colaboradores | Geração offline de relatórios PDF |
-| `qrcode` | `1.5.4` | **MIT** | Ryan Day (`soldair`) | Geração offline de QR Code Pix (EMVCo/BCB) |
-| `lucide-react` | `0.546.0` | **ISC** | Eric Fennis e colaboradores Lucide | Iconografia vetorial |
-| `motion` | `12.43.0` | **MIT** | Matt Perry / Motion | Transições respeitando `prefers-reduced-motion` |
+| Pacote | Versão instalada | Licença | Autores / Origem | Texto Integral | Uso |
+| --- | --- | --- | --- | --- | --- |
+| `react` | `19.3.1` | **MIT** | Meta Platforms, Inc. e colaboradores | [`licenses/MIT-React.txt`](./licenses/MIT-React.txt) | Interface reativa |
+| `react-dom` | `19.3.1` | **MIT** | Meta Platforms, Inc. e colaboradores | [`licenses/MIT-ReactDOM.txt`](./licenses/MIT-ReactDOM.txt) | Renderização DOM |
+| `scheduler` *(transitivo React)* | `0.28.0` | **MIT** | Meta Platforms, Inc. e colaboradores | [`licenses/MIT-Scheduler.txt`](./licenses/MIT-Scheduler.txt) | Escalonamento cooperativo do React |
+| `katex` | `0.19.1` | **MIT** | Khan Academy e colaboradores | [`licenses/MIT-KaTeX.txt`](./licenses/MIT-KaTeX.txt) | Renderização matemática científica offline |
+| `jspdf` | `4.2.1` | **MIT** | James Hall / yWorks GmbH / Parallax | [`licenses/MIT-jsPDF.txt`](./licenses/MIT-jsPDF.txt) | Geração offline de relatórios técnicos PDF |
+| `@babel/runtime` *(transitivo jsPDF)* | `7.29.17` | **MIT** | Sebastian McKenzie e colaboradores Babel | [`licenses/MIT-BabelRuntime.txt`](./licenses/MIT-BabelRuntime.txt) | Helpers auxiliares empacotados no jsPDF |
+| `fflate` *(transitivo jsPDF)* | `0.8.3` | **MIT** | Arjun Barrett | [`licenses/MIT-fflate.txt`](./licenses/MIT-fflate.txt) | Compressão DEFLATE em relatórios PDF |
+| `fast-png` *(transitivo jsPDF)* | `6.4.0` | **MIT** | Michaël Zasso | [`licenses/MIT-fast-png.txt`](./licenses/MIT-fast-png.txt) | Codificação/decodificação PNG para gráficos em PDF |
+| `iobuffer` *(transitivo fast-png)* | `5.4.0` | **MIT** | Michaël Zasso | [`licenses/MIT-iobuffer.txt`](./licenses/MIT-iobuffer.txt) | Manipulação de buffers binários |
+| `pako` *(transitivo fast-png/jsPDF)* | `2.2.0` | **MIT AND Zlib** | Vitaly Puzrin, Andrei Tuputcyn; Jean-loup Gailly, Mark Adler | [`licenses/MIT-and-Zlib-pako.txt`](./licenses/MIT-and-Zlib-pako.txt) | Port zlib em JavaScript para streams PNG/PDF |
+| `dompurify` *(opcional empacotado jsPDF)* | `3.5.1` | **MPL-2.0 OR Apache-2.0** | Mario Heiderich / Cure53 | [`licenses/Apache-2.0-or-MPL-2.0-DOMPurify.txt`](./licenses/Apache-2.0-or-MPL-2.0-DOMPurify.txt) e [`licenses/MPL-2.0-DOMPurify.txt`](./licenses/MPL-2.0-DOMPurify.txt) | Sanitização HTML auxiliar do jsPDF (`purify.es`) |
+| `html2canvas` *(opcional empacotado jsPDF)* | `1.4.1` | **MIT** | Niklas von Hertzen | [`licenses/MIT-html2canvas.txt`](./licenses/MIT-html2canvas.txt) | Rasterização DOM opcional no jsPDF |
+| `canvg` *(opcional jsPDF)* | `3.0.11` | **MIT** | Gabe Lerner e colaboradores | [`licenses/MIT-canvg.txt`](./licenses/MIT-canvg.txt) | Suporte opcional SVG do jsPDF |
+| `qrcode` | `1.5.4` | **MIT** | Ryan Day (`soldair`) | [`licenses/MIT-qrcode.txt`](./licenses/MIT-qrcode.txt) | Geração offline do QR Code Pix (EMVCo/BCB) |
+| `dijkstrajs` *(transitivo qrcode)* | `1.0.3` | **MIT** | Project Dijkstra / colaboradores | [`licenses/MIT-dijkstrajs.txt`](./licenses/MIT-dijkstrajs.txt) | Segmentação ótima para codificação QR |
+| `lucide-react` | `0.546.0` | **ISC** | Cole Bemis (Feather) / Eric Fennis e colaboradores Lucide | [`licenses/ISC-LucideReact.txt`](./licenses/ISC-LucideReact.txt) | Iconografia vetorial da interface |
+| `motion` | `12.43.0` | **MIT** | Motion B.V. (Matt Perry) | [`licenses/MIT-Motion.txt`](./licenses/MIT-Motion.txt) | Transições respeitando `prefers-reduced-motion` |
+| `framer-motion` *(transitivo motion)* | `12.43.0` | **MIT** | Framer B.V. | [`licenses/MIT-FramerMotion.txt`](./licenses/MIT-FramerMotion.txt) | Núcleo de animação |
+| `motion-dom` *(transitivo motion)* | `12.43.0` | **MIT** | Motion B.V. | [`licenses/MIT-MotionDom.txt`](./licenses/MIT-MotionDom.txt) | Camada DOM do Motion |
+| `motion-utils` *(transitivo motion)* | `12.39.0` | **MIT** | Motion B.V. | [`licenses/MIT-MotionUtils.txt`](./licenses/MIT-MotionUtils.txt) | Utilitários do Motion |
+| `tslib` *(transitivo motion)* | `2.9.1` | **0BSD** | Microsoft Corporation | [`licenses/0BSD-tslib.txt`](./licenses/0BSD-tslib.txt) | Helpers TypeScript em runtime |
 
 ---
 
 ## 3. Tipografia Empacotada Offline (`dist/assets/`)
 
-| Família / Pacote | Versão | Licença | Detentores de Direitos |
-| --- | --- | --- | --- |
-| `@fontsource/ibm-plex-sans` | `5.3.0` | **SIL OFL 1.1** | IBM Corp. (empacotamento Fontsource) |
-| `@fontsource/jetbrains-mono` | `5.3.0` | **SIL OFL 1.1** | The JetBrains Mono Project Authors |
-| Fontes do **KaTeX** (`katex/dist/fonts/*`) | `0.19.1` | **MIT** (distribuição KaTeX; glifos derivados Computer Modern / AMS) | Khan Academy / AMS / TeX |
+| Família / Pacote | Versão | Licença | Detentores de Direitos | Texto Integral |
+| --- | --- | --- | --- | --- |
+| `@fontsource/ibm-plex-sans` | `5.3.0` | **SIL OFL 1.1** | IBM Corp. (empacotamento Fontsource) | [`licenses/OFL-1.1-IBM-Plex-Sans.txt`](./licenses/OFL-1.1-IBM-Plex-Sans.txt) |
+| `@fontsource/jetbrains-mono` | `5.3.0` | **SIL OFL 1.1** | The JetBrains Mono Project Authors | [`licenses/OFL-1.1-JetBrains-Mono.txt`](./licenses/OFL-1.1-JetBrains-Mono.txt) |
+| Fontes do **KaTeX** (`katex/dist/fonts/*`) | `0.19.1` | **MIT** | Khan Academy / AMS / TeX | [`licenses/MIT-KaTeX.txt`](./licenses/MIT-KaTeX.txt) |
 
 Nenhuma fonte é carregada por CDN em tempo de execução; todos os arquivos `.woff2` são distribuídos localmente dentro do bundle offline.
 
 ---
 
-## 4. Infraestrutura de Desenvolvimento, Build, Servidor Dev e Testes
+## 4. Ferramentas de Desenvolvimento, Build, Servidor Dev e Testes
 
-| Pacote | Versão instalada | Licença | Autores / Origem | Escopo |
-| --- | --- | --- | --- | --- |
-| `vite` | `8.4.1` | **MIT** | Evan You e colaboradores | Empacotador de build (`dist/`) |
-| `@vitejs/plugin-react` | `6.3.1` | **MIT** | Evan You e colaboradores | Plugin React para Vite |
-| `tailwindcss` / `@tailwindcss/vite` | `4.3.5` | **MIT** | Tailwind Labs | Estilização CSS utilitária |
-| `autoprefixer` | `10.7.1` | **MIT** | Andrey Sitnik e colaboradores | Pós-processamento CSS |
-| `esbuild` | `0.25.12` | **MIT** | Evan Wallace | Transpilação rápida (build) |
-| `typescript` | `7.0.2` | **Apache-2.0** | Microsoft Corporation | Verificação de tipos (`tsc --noEmit`) |
-| `tsx` | `4.23.15` | **MIT** | Hiroki Osame | Execução TypeScript em dev/testes |
-| `express` | `4.22.3` | **MIT** | TJ Holowaychuk / OpenJS | Servidor HTTP de desenvolvimento (`server.ts`) |
-| `dotenv` | `17.4.2` | **BSD-2-Clause** | Scott Motte / dotenv | Utilitário de variáveis de ambiente (dev) |
-| `jsqr` | `1.4.0` | **Apache-2.0** | Cosmo Wolfe | Decodificação QR em testes automatizados Pix |
-| `pngjs` | `7.0.0` | **MIT** | Luke Page / Kuba Niegowski | Leitura PNG em testes automatizados Pix |
-| `@google/genai` | `2.32.0` | **Apache-2.0** | Google LLC | Presente no manifesto do ambiente (`package.json`); **não é importado nem empacotado** pelo Isobar |
-| `@types/express` | `4.17.25` | **MIT** | DefinitelyTyped | Definições TypeScript (dev) |
-| `@types/katex` | `0.16.8` | **MIT** | DefinitelyTyped | Definições TypeScript (dev) |
-| `@types/node` | `22.20.7` | **MIT** | DefinitelyTyped | Definições TypeScript (dev) |
-| `@types/pngjs` | `6.0.5` | **MIT** | DefinitelyTyped | Definições TypeScript (dev) |
-| `@types/qrcode` | `1.5.6` | **MIT** | DefinitelyTyped | Definições TypeScript (dev) |
-| `@types/react` | `19.3.3` | **MIT** | DefinitelyTyped | Definições TypeScript (dev) |
-| `@types/react-dom` | `19.3.0` | **MIT** | DefinitelyTyped | Definições TypeScript (dev) |
+| Pacote | Versão instalada | Licença | Autores / Origem | Texto Integral | Escopo |
+| --- | --- | --- | --- | --- | --- |
+| `vite` | `8.4.1` | **MIT** | Evan You e colaboradores | [`licenses/MIT-Vite.txt`](./licenses/MIT-Vite.txt) | Empacotador de build (`dist/`) e texto de dependências embutidas do Vite |
+| `@vitejs/plugin-react` | `6.3.1` | **MIT** | Evan You e colaboradores | [`licenses/MIT-VitePluginReact.txt`](./licenses/MIT-VitePluginReact.txt) | Plugin React para Vite |
+| `tailwindcss` | `4.3.5` | **MIT** | Tailwind Labs, Inc. | [`licenses/MIT-TailwindCSS.txt`](./licenses/MIT-TailwindCSS.txt) | Framework CSS utilitário (build-time) |
+| `@tailwindcss/vite` | `4.3.5` | **MIT** | Tailwind Labs, Inc. | [`licenses/MIT-TailwindCSSVite.txt`](./licenses/MIT-TailwindCSSVite.txt) | Integração Tailwind + Vite |
+| `lightningcss` *(transitivo Tailwind)* | `1.33.0` | **MPL-2.0** | Devon Govett / Parcel Contributors | [`licenses/MPL-2.0-LightningCSS.txt`](./licenses/MPL-2.0-LightningCSS.txt) | Compilador/minificador CSS usado exclusivamente em tempo de build |
+| `autoprefixer` | `10.7.1` | **MIT** | Andrey Sitnik e colaboradores | [`licenses/MIT-Autoprefixer.txt`](./licenses/MIT-Autoprefixer.txt) | Pós-processamento CSS |
+| `esbuild` | `0.28.2` | **MIT** | Evan Wallace | [`licenses/MIT-esbuild.txt`](./licenses/MIT-esbuild.txt) | Transpilação rápida (compatível com `vite@8.4.1`) |
+| `typescript` | `7.0.2` | **Apache-2.0** | Microsoft Corporation | [`licenses/Apache-2.0-TypeScript.txt`](./licenses/Apache-2.0-TypeScript.txt) e [`licenses/NOTICE-TypeScript.txt`](./licenses/NOTICE-TypeScript.txt) | Verificação de tipos (`tsc --noEmit`) |
+| `tsx` | `4.23.15` | **MIT** | Hiroki Osame | [`licenses/MIT-tsx.txt`](./licenses/MIT-tsx.txt) | Execução TypeScript em dev/testes |
+| `express` | `4.22.3` | **MIT** | TJ Holowaychuk / OpenJS | [`licenses/MIT-Express.txt`](./licenses/MIT-Express.txt) | Servidor HTTP de desenvolvimento (`server.ts`) |
+| `jsqr` | `1.4.0` | **Apache-2.0** | Cosmo Wolfe | [`licenses/Apache-2.0-jsQR.txt`](./licenses/Apache-2.0-jsQR.txt) | Decodificação QR em testes automatizados Pix |
+| `pngjs` | `7.0.0` | **MIT** | Luke Page / Kuba Niegowski | [`licenses/MIT-pngjs.txt`](./licenses/MIT-pngjs.txt) | Leitura PNG em testes automatizados Pix |
+| `@types/*` (`express`, `katex`, `node`, `pngjs`, `qrcode`, `react`, `react-dom`) | ver `package-lock.json` | **MIT** | DefinitelyTyped | — | Definições de tipos TypeScript (build/lint) |
 
 ---
 
 ## 5. Empacotamento AppImage e Bibliotecas Dinâmicas do Sistema Linux
 
-| Componente | Licença | Observação |
-| --- | --- | --- |
-| **AppImageKit Type 2 Runtime** (`appimage/runtime-x86_64`) | **MIT** | Binário pré-compilado oficial do projeto AppImage para montagem SquashFS + execução do `AppRun`. |
-| **AppStream Metadata** (`isobar.appdata.xml`) | **CC0-1.0** (`<metadata_license>`) | Metadado descritivo conforme especificação freedesktop AppStream. |
-| **glibc (`libc.so.6`)** | **LGPL-2.1-or-later** | Ligada dinamicamente pelo sistema operacional hospedeiro aos binários nativos `isobar-server` e `isobar-webview`. |
-| **GTK 4 / GTK 3 & WebKitGTK (`libwebkitgtk-6.0` / `libwebkit2gtk-4.1`)** | **LGPL-2.1 / BSD** | Carregadas dinamicamente via `dlopen()` em tempo de execução pelo `isobar-webview` quando disponíveis no sistema do usuário (ou substituídas pelo navegador local instalado). |
+| Componente | Licença | Texto / Referência | Observação |
+| --- | --- | --- | --- |
+| **AppImage Type 2 Runtime** (`appimage/runtime-x86_64`) | **MIT** | [`licenses/MIT-AppImage-Runtime.txt`](./licenses/MIT-AppImage-Runtime.txt) | Runtime oficial AppImage Type 2 para montagem SquashFS e execução do `AppRun`. |
+| **AppStream Metadata** (`isobar.appdata.xml`) | **CC0-1.0** (`<metadata_license>`) | Definida no cabeçalho XML | Metadado descritivo conforme especificação freedesktop AppStream. |
+| **glibc (`libc.so.6`)** | **LGPL-2.1-or-later** | Biblioteca do sistema hospedeiro | Ligada dinamicamente aos binários nativos `isobar-server` e `isobar-webview`. |
+| **GTK 4 / GTK 3 & WebKitGTK (`libwebkitgtk-6.0` / `libwebkit2gtk-4.1`)** | **LGPL-2.1 / BSD** | Bibliotecas do sistema hospedeiro | Carregadas dinamicamente via `dlopen()` em tempo de execução pelo `isobar-webview` quando disponíveis (ou substituídas pelo navegador local instalado). |
 
 ---
 
 ## 6. Resumo das Obrigações de Redistribuição
 
-- Para componentes **MIT**, **ISC** e **BSD-2-Clause**: preservar os avisos de copyright e o texto integral das permissões no código-fonte e na documentação empacotada (`usr/share/doc/isobar/`).
-- Para componentes **Apache-2.0** (`typescript`, `jsqr`, `@google/genai`): preservar atribuições e arquivo de licença no pacote de fontes (`node_modules` não é redistribuído no AppImage nem no `source.zip`; referências mantidas aqui e nos respectivos repositórios upstream).
-- Para fontes sob **SIL OFL 1.1** (`IBM Plex Sans`, `JetBrains Mono`): distribuição permitida sem custo, inclusive embutida no bundle offline, desde que os nomes reservados das fontes não sejam alterados e a licença OFL 1.1 permaneça acompanhada nos créditos.
+- Para componentes **MIT**, **ISC**, **Zlib** e **0BSD**: os avisos de copyright e textos integrais das permissões acompanham este repositório em [`licenses/`](./licenses/) e são incluídos no AppImage em `usr/share/doc/isobar/licenses/`.
+- Para componentes **Apache-2.0** (`typescript`, `jsqr`) e **MPL-2.0 OR Apache-2.0** (`dompurify`, redistribuído sob termos preservados em ambos os arquivos): os textos completos acompanham em [`licenses/`](./licenses/) e em `usr/share/doc/isobar/licenses/` dentro do AppImage.
+- Para **`lightningcss` (`MPL-2.0`)**: usada exclusivamente em tempo de build para compilar o CSS estático sem redistribuição binária no AppImage; seu texto integral consta em [`licenses/MPL-2.0-LightningCSS.txt`](./licenses/MPL-2.0-LightningCSS.txt).
+- Para fontes sob **SIL OFL 1.1** (`IBM Plex Sans`, `JetBrains Mono`): distribuição permitida sem custo, inclusive embutida no bundle offline, preservando nomes reservados e os textos integrais em [`licenses/OFL-1.1-IBM-Plex-Sans.txt`](./licenses/OFL-1.1-IBM-Plex-Sans.txt) e [`licenses/OFL-1.1-JetBrains-Mono.txt`](./licenses/OFL-1.1-JetBrains-Mono.txt).
