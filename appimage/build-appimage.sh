@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="2.1.2-rc.1"
+VERSION="2.1.2-rc.2"
 OUT_DIR="${ROOT_DIR}/.appimage-out"
 STAGE_DIR="${OUT_DIR}/AppDir"
 APPIMAGE_OUT="${OUT_DIR}/Isobar-${VERSION}-x86_64.AppImage"

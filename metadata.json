@@ -1,6 +1,6 @@
 {
-  "name": "CoolTools",
-  "description": "Suíte termodinâmica de refrigeração e HVAC/R Isobar (v2.1.2-rc.1) com empacotamento nativo para Linux AppImage Type 2.",
+  "name": "Isobar",
+  "description": "Isobar 2.1.2-rc.2 (org.isobar.Isobar) — Suíte termodinâmica offline de engenharia de refrigeração e HVAC/R com CoolProp HEOS/VLE e empacotamento nativo para Linux AppImage Type 2.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

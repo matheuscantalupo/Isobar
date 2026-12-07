@@ -6,8 +6,8 @@ import zlib from 'node:zlib';
 
 const ROOT_DIR = process.cwd();
 const OUT_DIR = path.join(ROOT_DIR, '.appimage-out');
-const OUT_ZIP = path.join(OUT_DIR, 'Isobar-2.1.2-rc.1-source.zip');
-const PREFIX = 'Isobar-2.1.2-rc.1-source';
+const OUT_ZIP = path.join(OUT_DIR, 'Isobar-2.1.2-rc.2-source.zip');
+const PREFIX = 'Isobar-2.1.2-rc.2-source';
 
 const EXCLUDED_TOP = new Set([
   '.git',

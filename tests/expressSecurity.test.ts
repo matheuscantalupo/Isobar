@@ -64,12 +64,12 @@ test('Express server security: blocks DNS rebinding, cross-origin CSRF, unauthen
   const { port } = server.address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${port}`;
 
-  // 1) Valid loopback Host succeeds and exposes 2.1.2-rc.1 metadata
+  // 1) Valid loopback Host succeeds and exposes 2.1.2-rc.2 metadata
   const infoRes = await fetch(`${baseUrl}/api/appimage/info`);
   assert.equal(infoRes.status, 200);
   const infoJson = (await infoRes.json()) as { version: string; status: { fileName: string } };
   assert.equal(infoJson.version, ISOBAR_VERSION);
-  assert.equal(infoJson.status.fileName, 'Isobar-2.1.2-rc.1-x86_64.AppImage');
+  assert.equal(infoJson.status.fileName, 'Isobar-2.1.2-rc.2-x86_64.AppImage');
 
   // 2) DNS rebinding Host rejected with 403
   const rebindRes = await sendRaw(

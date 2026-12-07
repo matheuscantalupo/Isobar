@@ -19,7 +19,7 @@ const ROOT_DIR = process.cwd();
 const APPIMAGE_SRC_DIR = path.join(ROOT_DIR, 'appimage');
 const OUT_DIR = path.join(ROOT_DIR, '.appimage-out');
 
-export const ISOBAR_VERSION = '2.1.2-rc.1';
+export const ISOBAR_VERSION = '2.1.2-rc.2';
 export const APPIMAGE_FILENAME = `Isobar-${ISOBAR_VERSION}-x86_64.AppImage`;
 export const SOURCE_ZIP_FILENAME = `Isobar-${ISOBAR_VERSION}-source.zip`;
 export const CHECKSUMS_FILENAME = `Isobar-${ISOBAR_VERSION}-SHA256SUMS.txt`;

@@ -1,6 +1,6 @@
-# Avisos e Licenças de Terceiros — Isobar 2.1.2-rc.1
+# Avisos e Licenças de Terceiros — Isobar 2.1.2-rc.2
 
-Este documento registra todas as bibliotecas diretas e transitivas empacotadas, motores científicos, fontes tipográficas e ferramentas de build/teste utilizadas pelo **Isobar 2.1.2-rc.1**. Cada componente permanece regido exclusivamente por sua própria licença original, cujo texto integral acompanha o código-fonte em [`licenses/`](./licenses/) e o AppImage em `usr/share/doc/isobar/licenses/`.
+Este documento registra todas as bibliotecas diretas e transitivas empacotadas, motores científicos, fontes tipográficas e ferramentas de build/teste utilizadas pelo **Isobar 2.1.2-rc.2**. Cada componente permanece regido exclusivamente por sua própria licença original, cujo texto integral acompanha o código-fonte em [`licenses/`](./licenses/) e o AppImage em `usr/share/doc/isobar/licenses/`.
 
 ---
 

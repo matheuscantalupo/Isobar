@@ -702,10 +702,10 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
               </svg>
             </div>
             <h2 id="about-isobar-title" className="text-lg font-bold" style={{ color: 'var(--adw-fg)' }}>
-              Isobar 2.1.2-rc.1
+              Isobar 2.1.2-rc.2
             </h2>
             <p className="mt-0.5 font-mono text-xs" style={{ color: 'var(--adw-fg-muted)' }}>
-              Versão 2.1.2-rc.1 · Motor CoolProp {coolpropStatus.version ?? '8.0.1dev'} Offline
+              Versão 2.1.2-rc.2 · Motor CoolProp {coolpropStatus.version ?? '8.0.1dev'} Offline
             </p>
             <p className="mt-3 text-[13px] leading-relaxed" style={{ color: 'var(--adw-fg-muted)' }}>
               Suíte offline de engenharia de refrigeração com equações de estado Helmholtz (CoolProp HEOS/VLE
@@ -722,12 +722,12 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
                 }}
               >
                 <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--adw-fg-muted)' }}>
-                  Pacotes 2.1.2-rc.1 (Download Direto)
+                  Pacotes 2.1.2-rc.2 (Download Direto)
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <a
                     href="/api/appimage/download"
-                    download="Isobar-2.1.2-rc.1-x86_64.AppImage"
+                    download="Isobar-2.1.2-rc.2-x86_64.AppImage"
                     className="adw-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold no-underline"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -735,7 +735,7 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
                   </a>
                   <a
                     href="/api/source/download"
-                    download="Isobar-2.1.2-rc.1-source.zip"
+                    download="Isobar-2.1.2-rc.2-source.zip"
                     className="adw-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold no-underline"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -743,7 +743,7 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
                   </a>
                   <a
                     href="/api/checksums/download"
-                    download="Isobar-2.1.2-rc.1-SHA256SUMS.txt"
+                    download="Isobar-2.1.2-rc.2-SHA256SUMS.txt"
                     className="adw-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold no-underline"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />

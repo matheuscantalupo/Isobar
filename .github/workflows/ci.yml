@@ -41,9 +41,9 @@ jobs:
       - name: Verify reproducible source package
         run: |
           npm run package:source
-          SHA1=$(sha256sum .appimage-out/Isobar-2.1.2-rc.1-source.zip | awk '{print $1}')
+          SHA1=$(sha256sum .appimage-out/Isobar-2.1.2-rc.2-source.zip | awk '{print $1}')
           npm run package:source
-          SHA2=$(sha256sum .appimage-out/Isobar-2.1.2-rc.1-source.zip | awk '{print $1}')
+          SHA2=$(sha256sum .appimage-out/Isobar-2.1.2-rc.2-source.zip | awk '{print $1}')
           echo "Run 1: $SHA1"
           echo "Run 2: $SHA2"
           test "$SHA1" = "$SHA2"
@@ -58,9 +58,9 @@ jobs:
         if: matrix.node-version == '22.x'
         run: |
           bash appimage/build-appimage.sh
-          file .appimage-out/Isobar-2.1.2-rc.1-x86_64.AppImage
+          file .appimage-out/Isobar-2.1.2-rc.2-x86_64.AppImage
           TMP_EXT=$(mktemp -d)
-          (cd "$TMP_EXT" && "${{ github.workspace }}/.appimage-out/Isobar-2.1.2-rc.1-x86_64.AppImage" --appimage-extract >/dev/null)
+          (cd "$TMP_EXT" && "${{ github.workspace }}/.appimage-out/Isobar-2.1.2-rc.2-x86_64.AppImage" --appimage-extract >/dev/null)
           test -x "$TMP_EXT/squashfs-root/AppRun"
           test -f "$TMP_EXT/squashfs-root/isobar.desktop"
           test -f "$TMP_EXT/squashfs-root/isobar.png"
@@ -69,15 +69,15 @@ jobs:
           test -d "$TMP_EXT/squashfs-root/usr/share/doc/isobar/licenses"
           test -f "$TMP_EXT/squashfs-root/usr/share/isobar/dist/wasm/coolprop.wasm"
           rm -rf "$TMP_EXT"
-          (cd .appimage-out && sha256sum Isobar-2.1.2-rc.1-x86_64.AppImage Isobar-2.1.2-rc.1-source.zip > Isobar-2.1.2-rc.1-SHA256SUMS.txt)
-          cat .appimage-out/Isobar-2.1.2-rc.1-SHA256SUMS.txt
+          (cd .appimage-out && sha256sum Isobar-2.1.2-rc.2-x86_64.AppImage Isobar-2.1.2-rc.2-source.zip > Isobar-2.1.2-rc.2-SHA256SUMS.txt)
+          cat .appimage-out/Isobar-2.1.2-rc.2-SHA256SUMS.txt
 
       - name: Upload RC build artifacts
         if: matrix.node-version == '22.x'
         uses: actions/upload-artifact@v4
         with:
-          name: isobar-2.1.2-rc.1-linux-x86_64
+          name: isobar-2.1.2-rc.2-linux-x86_64
           path: |
-            .appimage-out/Isobar-2.1.2-rc.1-x86_64.AppImage
-            .appimage-out/Isobar-2.1.2-rc.1-source.zip
-            .appimage-out/Isobar-2.1.2-rc.1-SHA256SUMS.txt
+            .appimage-out/Isobar-2.1.2-rc.2-x86_64.AppImage
+            .appimage-out/Isobar-2.1.2-rc.2-source.zip
+            .appimage-out/Isobar-2.1.2-rc.2-SHA256SUMS.txt

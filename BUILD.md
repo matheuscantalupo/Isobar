@@ -1,6 +1,6 @@
-# Guia de Compilação e Empacotamento — Isobar 2.1.2-rc.1
+# Guia de Compilação e Empacotamento — Isobar 2.1.2-rc.2
 
-Este documento descreve como compilar o **Isobar 2.1.2-rc.1** a partir do código-fonte (`Isobar-2.1.2-rc.1-source.zip`), executar a suíte de testes e gerar o pacote distribuível `Isobar-2.1.2-rc.1-x86_64.AppImage`.
+Este documento descreve como compilar o **Isobar 2.1.2-rc.2** a partir do código-fonte (`Isobar-2.1.2-rc.2-source.zip`), executar a suíte de testes e gerar o pacote distribuível `Isobar-2.1.2-rc.2-x86_64.AppImage`.
 
 ---
 
@@ -72,7 +72,7 @@ Etapas executadas pelo script:
 1. Executa `npm run build` para atualizar `dist/`.
 2. Monta `.appimage-out/AppDir/` com `AppRun`, `isobar.desktop`, `isobar.png`, `.DirIcon`, `isobar.appdata.xml`, documentação completa (`LICENSE`, `LICENSES.md`, `THIRD_PARTY_NOTICES.md`, `licenses/`, `README.md`, `BUILD.md`, `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`, `TEST_REPORT.md`) e `dist/`.
 3. Compila `appimage/isobar-server.c` (`gcc -O2 -s -Wall -Wextra -Werror -pthread`) e `appimage/isobar-webview.c` (`gcc -O2 -s -Wall -ldl`).
-4. Valida `.desktop` (quando `desktop-file-validate` está disponível) e gera `.appimage-out/Isobar-2.1.2-rc.1-x86_64.AppImage` estritamente no formato Type 2.
+4. Valida `.desktop` (quando `desktop-file-validate` está disponível) e gera `.appimage-out/Isobar-2.1.2-rc.2-x86_64.AppImage` estritamente no formato Type 2.
 5. Verifica automaticamente o cabeçalho ELF64 x86_64, a assinatura `AI\x02` no byte 8 e o superbloco SquashFS (`hsqs`) após o runtime.
 
 ---
@@ -83,10 +83,10 @@ Etapas executadas pelo script:
 npm run package:source
 ```
 
-Gera `.appimage-out/Isobar-2.1.2-rc.1-source.zip` com timestamps DOS determinísticos e ordenação alfabética (duas execuções consecutivas produzem exatamente o mesmo hash SHA-256). Para gerar o manifesto consolidado de integridade:
+Gera `.appimage-out/Isobar-2.1.2-rc.2-source.zip` com timestamps DOS determinísticos e ordenação alfabética (duas execuções consecutivas produzem exatamente o mesmo hash SHA-256). Para gerar o manifesto consolidado de integridade:
 
 ```bash
-(cd .appimage-out && sha256sum Isobar-2.1.2-rc.1-x86_64.AppImage Isobar-2.1.2-rc.1-source.zip > Isobar-2.1.2-rc.1-SHA256SUMS.txt)
+(cd .appimage-out && sha256sum Isobar-2.1.2-rc.2-x86_64.AppImage Isobar-2.1.2-rc.2-source.zip > Isobar-2.1.2-rc.2-SHA256SUMS.txt)
 ```
 
 ---

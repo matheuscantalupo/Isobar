@@ -1,29 +1,29 @@
-# Isobar 2.1.2-rc.1 — Suíte de Engenharia de Refrigeração & Termodinâmica (Release Candidate)
+# Isobar 2.1.2-rc.2 — Suíte de Engenharia de Refrigeração & Termodinâmica (Release Candidate)
 
 Aplicativo técnico e acadêmico para análise de sistemas de refrigeração industrial e comercial, distribuído como **AppImage Type 2 oficial para Linux x86_64** (compatível com **Gear Lever**) com interface alinhada ao **GNOME / Libadwaita** e operação **100% offline**.
 
-> **Nota de versão:** `2.1.2-rc.1` é um **Release Candidate** focado em consolidação técnica, conformidade completa de licenças (`licenses/`), resolução do conflito `vite`/`esbuild`, segurança do servidor de desenvolvimento e empacotamento estrito Type 2 antes da tag final `2.1.2`.
+> **Nota de versão:** `2.1.2-rc.2` é um **Release Candidate** de consolidação técnica (identidade em `metadata.json`, regeneração limpa de `bun.lock` com workspace `isobar`, validação integral de `npm ci`, revisão de licenças e downloads diretos no servidor de desenvolvimento) antes da tag estável `2.1.2`.
 
 ---
 
-## Novidades da Versão 2.1.2-rc.1
+## Novidades da Versão 2.1.2-rc.2 (Consolidado sobre 2.1.2-rc.1)
 
-1. **Dependências Limpas e Build Padronizado:**
-   - Removidas dependências não utilizadas (`@google/genai` e `dotenv`) e ajustado `esbuild` (`^0.28.0`) para compatibilidade direta com `vite@8.4.1`, permitindo **`npm ci` limpo sem `--legacy-peer-deps`**.
-   - Identidade unificada como `isobar` (`2.1.2-rc.1`), requisito de Node.js documentado (`^20.19.0 || >=22.12.0`), `.env.example` saneado sem segredos e `.gitignore` ampliado.
+1. **Identidade, Metadados e Lockfiles Padronizados:**
+   - Corrigido `metadata.json` para identificar o projeto como **Isobar** (`2.1.2-rc.2` / `org.isobar.Isobar`), removendo referências obsoletas a `CoolTools` e preservando `majorCapabilities` (`MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API`) apenas por exigência estrutural da plataforma Google AI Studio (sem chamadas externas ou de IA em execução).
+   - Regenerado `bun.lock` com `bun install --lockfile-only` (`Bun 1.4.5`), substituindo a identificação residual `react-example` pelo workspace `isobar`, e alinhado com `package.json` (`2.1.2-rc.2`) e `package-lock.json`.
 
-2. **Conformidade Completa de Licenciamento (`licenses/` + `THIRD_PARTY_NOTICES.md`):**
-   - Diretório [`licenses/`](./licenses/) com textos integrais de todas as bibliotecas diretas, dependências transitivas empacotadas no `dist/` (`MIT`, `ISC`, `MIT AND Zlib`, `0BSD`), fontes tipográficas (`SIL OFL 1.1`), ferramentas de build/teste (`Apache-2.0`, `MPL-2.0`) e runtime AppImage Type 2.
-   - Inventário atualizado com versões exatas em [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md), também incluído no AppImage em `usr/share/doc/isobar/licenses/`.
+2. **Validação Limpa de Dependências e Auditoria:**
+   - `npm ci` executado do zero **sem `--legacy-peer-deps`**, com `esbuild@^0.28.0` compatível com `vite@8.4.1`, `npm ls` íntegro e `npm audit` com **0 vulnerabilidades**.
 
-3. **Segurança do Servidor de Desenvolvimento (`server.ts`):**
-   - Vínculo padrão em `127.0.0.1` (`ISOBAR_ALLOW_REMOTE=1` exigido para exposição externa), validação estrita de cabeçalho `Host` (anti DNS rebinding), verificação de `Origin`/`Sec-Fetch-Site` e `Content-Type` (anti CSRF/CORS aberto), token administrativo (`ISOBAR_ADMIN_TOKEN`) para rotas de build/rebuild desativadas em produção e confinamento de caminho para artefatos.
+3. **Conformidade Completa de Licenciamento (`licenses/` + `THIRD_PARTY_NOTICES.md`):**
+   - Mantida a Licença MIT (`LICENSE`) no código próprio e os `41` arquivos integrais em [`licenses/`](./licenses/) (incluindo dependências diretas, transitivas empacotadas em `dist/`, fontes `SIL OFL 1.1`, ferramentas de build/teste e runtime AppImage Type 2), conferidos contra as versões efetivamente instaladas e incluídos no AppImage em `usr/share/doc/isobar/licenses/`.
 
-4. **Empacotamento Estrito AppImage Type 2:**
-   - Eliminado definitivamente o fallback `runtime.c` + `tar.gz`. O script `appimage/build-appimage.sh` exige e gera exclusivamente **AppImage Type 2 (`ELF x86_64` + `AI\x02` + `SquashFS`)**, com verificação automática pós-build e falha explícita caso as ferramentas SquashFS estejam ausentes.
+4. **Segurança e Downloads Diretos (`server.ts` + `isobar-server.c`):**
+   - Servidor nativo C de produção (`appimage/isobar-server.c`) preservado com vínculo exclusivo em `127.0.0.1`, persistência XDG atômica e bloqueio contra travessia de diretório, sem dependência de Node.js ou Python em execução.
+   - Servidor Express de desenvolvimento (`server.ts`) mantendo vínculo padrão `127.0.0.1`, validação de `Host`/`Origin`/CSRF, token administrativo para builds e liberação controlada de `GET` em `/api/appimage/download`, `/api/source/download` e `/api/checksums/download`, além de botões diretos na mesma origem em **Sobre o Isobar**.
 
-5. **Qualidade, CI e Documentação:**
-   - Pipeline GitHub Actions em [`.github/workflows/ci.yml`](./.github/workflows/ci.yml), políticas em [`SECURITY.md`](./SECURITY.md) e [`CONTRIBUTING.md`](./CONTRIBUTING.md), pacote fonte determinístico `Isobar-2.1.2-rc.1-source.zip` e manifesto `Isobar-2.1.2-rc.1-SHA256SUMS.txt`.
+5. **Empacotamento Estrito AppImage Type 2, CI e Documentação:**
+   - Geração exclusiva de AppImage Type 2 (`ELF x86_64` + `AI\x02` + `SquashFS`), pacote fonte determinístico `Isobar-2.1.2-rc.2-source.zip` e manifesto `Isobar-2.1.2-rc.2-SHA256SUMS.txt`.
 
 ---
 
@@ -40,23 +40,23 @@ Aplicativo técnico e acadêmico para análise de sistemas de refrigeração ind
 ## Instalação e Execução no Linux (Gear Lever ou Terminal)
 
 ### Opção Recomendada — Gear Lever (Fedora, Bazzite, Silverblue, Ubuntu, Arch)
-1. Baixe `Isobar-2.1.2-rc.1-x86_64.AppImage` e `Isobar-2.1.2-rc.1-SHA256SUMS.txt`.
+1. Baixe `Isobar-2.1.2-rc.2-x86_64.AppImage` e `Isobar-2.1.2-rc.2-SHA256SUMS.txt`.
 2. Verifique a integridade opcionalmente no terminal:
    ```bash
-   sha256sum -c Isobar-2.1.2-rc.1-SHA256SUMS.txt --ignore-missing
+   sha256sum -c Isobar-2.1.2-rc.2-SHA256SUMS.txt --ignore-missing
    ```
-3. Abra o aplicativo **Gear Lever**, arraste `Isobar-2.1.2-rc.1-x86_64.AppImage` para a janela e clique em **Move to app menu** / **Unlock**.
+3. Abra o aplicativo **Gear Lever**, arraste `Isobar-2.1.2-rc.2-x86_64.AppImage` para a janela e clique em **Move to app menu** / **Unlock**.
 4. Inicie o **Isobar** pelo menu de aplicativos do GNOME/KDE.
 
 ### Execução Direta pelo Terminal
 ```bash
-chmod +x Isobar-2.1.2-rc.1-x86_64.AppImage
-./Isobar-2.1.2-rc.1-x86_64.AppImage
+chmod +x Isobar-2.1.2-rc.2-x86_64.AppImage
+./Isobar-2.1.2-rc.2-x86_64.AppImage
 ```
 
 > Caso o sistema não possua **FUSE2** (`libfuse2`), utilize `--appimage-extract-and-run` ou configure via Gear Lever:
 > ```bash
-> ./Isobar-2.1.2-rc.1-x86_64.AppImage --appimage-extract-and-run
+> ./Isobar-2.1.2-rc.2-x86_64.AppImage --appimage-extract-and-run
 > ```
 
 ### Requisitos de Execução Linux

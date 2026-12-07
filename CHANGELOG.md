@@ -1,5 +1,19 @@
 # Histórico de Alterações — Isobar
 
+## [2.1.2-rc.2] — 2026-12-07
+
+### Metadados, Identidade e Padronização de Lockfiles
+- Corrigido `metadata.json`: substituído o nome residual `CoolTools` por `Isobar` (`Isobar 2.1.2-rc.2`, identificador `org.isobar.Isobar`), preservando `requestFramePermissions` e `majorCapabilities` (`MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API`) por requisito estrutural da plataforma Google AI Studio (aplicação permanece 100% offline e sem chamadas à Gemini API).
+- Regenerado `bun.lock` diretamente com `bun install --lockfile-only` (`Bun 1.4.5`), substituindo a identificação residual de workspace `react-example` por `isobar`.
+- Atualizados `package.json`, `package-lock.json`, `server.ts`, `index.html`, `GnomeShell.tsx`, `pdfReport.ts`, `isobar.desktop`, `isobar.appdata.xml`, `build-appimage.sh`, `package-source.mjs`, `.github/workflows/ci.yml`, `SECURITY.md`, `LICENSES.md`, `THIRD_PARTY_NOTICES.md`, `README.md`, `BUILD.md` e suítes de teste para `2.1.2-rc.2`.
+
+### Validação de Dependências, Licenças e Downloads
+- Confirmado `npm ci` limpo sem `--legacy-peer-deps`, `npm ls` íntegro e `npm audit` com 0 vulnerabilidades em produção e desenvolvimento.
+- Conferidos todos os `41` arquivos de licença em `licenses/` e as versões reais instaladas frente a `THIRD_PARTY_NOTICES.md`.
+- Preservada a proteção de `server.ts` (loopback `127.0.0.1`, DNS rebinding, CSRF, token administrativo) com isenção controlada para downloads `GET` em `/api/appimage/download`, `/api/source/download` e `/api/checksums/download`, além de botões diretos na mesma origem em **Sobre o Isobar**.
+
+---
+
 ## [2.1.2-rc.1] — 2026-12-06
 
 ### Limpeza de Identidade, Dependências e Build Reproduzível
