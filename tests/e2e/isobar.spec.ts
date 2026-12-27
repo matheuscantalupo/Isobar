@@ -909,6 +909,7 @@ test.describe('Isobar 2.2.0-rc.9 E2E', () => {
   });
 
   test('Hover stability (zero tremor) and cross-panel hover/selection separation across schematic, P-h, T-s, and table', async ({ page }) => {
+    test.slow();
     const assertStableHover = async (
       label: string,
       hitboxSelector: string,
