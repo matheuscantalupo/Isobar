@@ -27,4 +27,12 @@ export default defineConfig({
       args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
     },
   },
+  webServer: process.env.PLAYWRIGHT_BASE_URL
+    ? undefined
+    : {
+        command: 'NODE_ENV=development DISABLE_HMR=true npm start',
+        url: 'http://127.0.0.1:3000',
+        reuseExistingServer: true,
+        timeout: 120_000,
+      },
 });
