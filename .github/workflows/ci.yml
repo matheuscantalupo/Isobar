@@ -7,14 +7,20 @@ on:
       - 'release/**'
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   verify-and-package:
-    name: Build, Test & Type 2 AppImage (${{ matrix.node-version }})
-    runs-on: ubuntu-latest
+    name: Build, Test & Type 2 AppImage (Node ${{ matrix.node-version }})
+    # Explicitamente fixado em ubuntu-22.04 para manter paridade GLIBC <= 2.34 com
+    # preview-appimage.yml e release.yml. Migrar para container isolado equivalente
+    # (glibc <= 2.34) antes da descontinuação prevista dos runners ubuntu-22.04.
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
-        node-version: ['20.19.x', '22.x']
+        node-version: ['26.x', '24.x']
 
     steps:
       - name: Checkout repository
@@ -26,41 +32,61 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
 
-      - name: Install dependencies cleanly (npm ci without --legacy-peer-deps)
+      - name: Install dependencies cleanly
         run: npm ci
 
-      - name: TypeScript typecheck
+      - name: Security audit (full dependency tree)
+        run: npm audit --audit-level=high
+
+      - name: Security audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: TypeScript strict typecheck
+        run: npm run typecheck
+
+      - name: ESLint static check
         run: npm run lint
 
       - name: Run automated test suite
         run: npm test
 
-      - name: Build offline production bundle
-        run: npm run build
+      - name: Build Desktop offline bundle (dist-desktop/)
+        run: npm run build:desktop
+
+      - name: Build Web PWA bundle for GitHub Pages (dist-web/)
+        run: npm run build:web
+
+      - name: Install Playwright Chromium and run E2E tests (no artifacts uploaded)
+        if: matrix.node-version == '26.x'
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
 
       - name: Verify reproducible source package
         run: |
+          VERSION="$(node -p "require('./package.json').version")"
           npm run package:source
-          SHA1=$(sha256sum .appimage-out/Isobar-2.1.2-rc.2-source.zip | awk '{print $1}')
+          SHA1=$(sha256sum ".appimage-out/Isobar-${VERSION}-source.zip" | awk '{print $1}')
           npm run package:source
-          SHA2=$(sha256sum .appimage-out/Isobar-2.1.2-rc.2-source.zip | awk '{print $1}')
+          SHA2=$(sha256sum ".appimage-out/Isobar-${VERSION}-source.zip" | awk '{print $1}')
           echo "Run 1: $SHA1"
           echo "Run 2: $SHA2"
           test "$SHA1" = "$SHA2"
 
       - name: Install Linux C/AppImage packaging tools
-        if: matrix.node-version == '22.x'
+        if: matrix.node-version == '26.x'
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc libc6-dev squashfs-tools desktop-file-utils
+          sudo apt-get install -y gcc libc6-dev squashfs-tools desktop-file-utils binutils
 
-      - name: Build and verify strict Type 2 AppImage
-        if: matrix.node-version == '22.x'
+      - name: Build and verify strict Type 2 AppImage (no upload-artifact storage used)
+        if: matrix.node-version == '26.x'
         run: |
+          VERSION="$(node -p "require('./package.json').version")"
           bash appimage/build-appimage.sh
-          file .appimage-out/Isobar-2.1.2-rc.2-x86_64.AppImage
+          file ".appimage-out/Isobar-${VERSION}-x86_64.AppImage"
           TMP_EXT=$(mktemp -d)
-          (cd "$TMP_EXT" && "${{ github.workspace }}/.appimage-out/Isobar-2.1.2-rc.2-x86_64.AppImage" --appimage-extract >/dev/null)
+          (cd "$TMP_EXT" && "${{ github.workspace }}/.appimage-out/Isobar-${VERSION}-x86_64.AppImage" --appimage-extract >/dev/null)
           test -x "$TMP_EXT/squashfs-root/AppRun"
           test -f "$TMP_EXT/squashfs-root/isobar.desktop"
           test -f "$TMP_EXT/squashfs-root/isobar.png"
@@ -68,16 +94,7 @@ jobs:
           test -x "$TMP_EXT/squashfs-root/usr/bin/isobar-webview"
           test -d "$TMP_EXT/squashfs-root/usr/share/doc/isobar/licenses"
           test -f "$TMP_EXT/squashfs-root/usr/share/isobar/dist/wasm/coolprop.wasm"
+          test -f "$TMP_EXT/squashfs-root/usr/share/isobar/dist/fonts/DejaVuSans.ttf"
           rm -rf "$TMP_EXT"
-          (cd .appimage-out && sha256sum Isobar-2.1.2-rc.2-x86_64.AppImage Isobar-2.1.2-rc.2-source.zip > Isobar-2.1.2-rc.2-SHA256SUMS.txt)
-          cat .appimage-out/Isobar-2.1.2-rc.2-SHA256SUMS.txt
-
-      - name: Upload RC build artifacts
-        if: matrix.node-version == '22.x'
-        uses: actions/upload-artifact@v4
-        with:
-          name: isobar-2.1.2-rc.2-linux-x86_64
-          path: |
-            .appimage-out/Isobar-2.1.2-rc.2-x86_64.AppImage
-            .appimage-out/Isobar-2.1.2-rc.2-source.zip
-            .appimage-out/Isobar-2.1.2-rc.2-SHA256SUMS.txt
+          (cd .appimage-out && sha256sum "Isobar-${VERSION}-x86_64.AppImage" "Isobar-${VERSION}-source.zip" > "Isobar-${VERSION}-SHA256SUMS.txt")
+          cat ".appimage-out/Isobar-${VERSION}-SHA256SUMS.txt"

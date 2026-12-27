@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   REFRIGERANTS,
@@ -8,7 +8,7 @@ import {
   generateSaturationDome,
   getStateFromPh,
 } from '../thermo/refrigerants';
-import { CycleStatePoint } from '../thermo/cycles';
+import { AuxiliaryDiagramPath, CycleStatePoint, IsentropicSegment } from '../thermo/cycles';
 import {
   convertEnthalpyFromKJkg,
   convertEntropyFromKJkgK,
@@ -19,6 +19,17 @@ import {
 } from '../thermo/units';
 import { useEngineering } from '../context/EngineeringContext';
 import { AdwViewSwitcher } from './AdwWidgets';
+import {
+  ArrowPlacementResult,
+  DiagramObstacle,
+  LabelItem,
+  PlacedArrow,
+  Point2D,
+  arrowToObstacle,
+  estimateLabelWidth,
+  placeDiagramLabels,
+  placeFlowArrowsWithDiagnostics,
+} from './diagram/flowArrows';
 
 export type DiagramMode = 'ph' | 'ts';
 
@@ -42,10 +53,15 @@ interface ThermoChartProps {
   onModeChange: (mode: DiagramMode) => void;
   cyclePoints?: CycleStatePoint[];
   diagramPath?: DiagramCoordinate[];
+  auxiliaryPaths?: AuxiliaryDiagramPath[];
+  isentropicPaths?: IsentropicSegment[];
   baselinePath?: DiagramCoordinate[];
   baselineLabel?: string;
-  activePointId?: string | null;
+  selectedPointId?: string | null;
+  hoveredPointId?: string | null;
+  activePointIds?: string[];
   onSelectPoint?: (id: string | null) => void;
+  onHoverPoint?: (id: string | null) => void;
   showIsotherms?: boolean;
   onToggleIsotherms?: () => void;
   titleOverride?: string;
@@ -63,10 +79,15 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
   onModeChange,
   cyclePoints = [],
   diagramPath = [],
+  auxiliaryPaths = [],
+  isentropicPaths = [],
   baselinePath = [],
   baselineLabel,
-  activePointId = null,
+  selectedPointId = null,
+  hoveredPointId = null,
+  activePointIds = [],
   onSelectPoint,
+  onHoverPoint,
   showIsotherms: showIsothermsProp,
   onToggleIsotherms,
   titleOverride,
@@ -80,6 +101,8 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
   const [showLiquidLine, setShowLiquidLine] = useState(true);
   const [showVaporLine, setShowVaporLine] = useState(true);
   const [showActiveCycle, setShowActiveCycle] = useState(true);
+  const [showAuxiliaryPaths, setShowAuxiliaryPaths] = useState(true);
+  const [showIdealIsentropic, setShowIdealIsentropic] = useState(true);
   const [showBaselineCycle, setShowBaselineCycle] = useState(true);
   const [zoomRange, setZoomRange] = useState<ZoomRange | null>(null);
 
@@ -92,6 +115,16 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
     startRange: ZoomRange;
   } | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const probeRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (probeRafRef.current !== null) {
+        cancelAnimationFrame(probeRafRef.current);
+        probeRafRef.current = null;
+      }
+    };
+  }, []);
 
   const [probe, setProbe] = useState<{
     svgX: number;
@@ -109,10 +142,12 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
   const spec = REFRIGERANTS[refrigerantId];
   const dome = useMemo(
     () => generateSaturationDome(refrigerantId, 68),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
     [refrigerantId, coolpropTick]
   );
   const datumOffset = useMemo(
     () => getDatumOffset(refrigerantId, enthalpyDatum),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
     [refrigerantId, enthalpyDatum, coolpropTick]
   );
 
@@ -153,6 +188,7 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
       T_C,
       pts: generateIsothermPh(refrigerantId, T_C, dome.pMin, dome.pMax),
     }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
   }, [refrigerantId, showIsotherms, mode, isothermTemps, dome, coolpropTick]);
 
   const isentropesPh = useMemo(() => {
@@ -171,6 +207,7 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
       }
     }
     return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
   }, [refrigerantId, showIsentropes, mode, dome, coolpropTick]);
 
   const isobarsTs = useMemo(() => {
@@ -181,19 +218,27 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
       P_bar,
       pts: generateIsobarTs(refrigerantId, P_bar, dome.tMin, dome.tMax),
     }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
   }, [refrigerantId, showIsobars, mode, dome, coolpropTick]);
 
-  const mapX = (val: number) =>
-    PAD.left + ((val - activeRange.xMin) / Math.max(1e-6, activeRange.xMax - activeRange.xMin)) * PLOT_W;
+  const mapX = useCallback(
+    (val: number) =>
+      PAD.left +
+      ((val - activeRange.xMin) / Math.max(1e-6, activeRange.xMax - activeRange.xMin)) * PLOT_W,
+    [activeRange.xMin, activeRange.xMax]
+  );
 
-  const mapY = (val: number) => {
-    const yCoord = mode === 'ph' ? Math.log10(Math.max(dome.pMin * 0.2, val)) : val;
-    return (
-      PAD.top +
-      PLOT_H -
-      ((yCoord - activeRange.yMin) / Math.max(1e-6, activeRange.yMax - activeRange.yMin)) * PLOT_H
-    );
-  };
+  const mapY = useCallback(
+    (val: number) => {
+      const yCoord = mode === 'ph' ? Math.log10(Math.max(dome.pMin * 0.2, val)) : val;
+      return (
+        PAD.top +
+        PLOT_H -
+        ((yCoord - activeRange.yMin) / Math.max(1e-6, activeRange.yMax - activeRange.yMin)) * PLOT_H
+      );
+    },
+    [mode, dome.pMin, activeRange.yMin, activeRange.yMax]
+  );
 
   const unmap = (svgX: number, svgY: number) => {
     const fx = Math.max(0, Math.min(1, (svgX - PAD.left) / PLOT_W));
@@ -256,7 +301,7 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
     const cy = mapY(mode === 'ph' ? dome.criticalPoint.P_bar : dome.criticalPoint.T_C);
     pts.push(`L${cx.toFixed(1)},${cy.toFixed(1)}`);
     return pts.join(' ');
-  }, [dome, mode, activeRange]);
+  }, [dome, mode, mapX, mapY]);
 
   const vaporPath = useMemo(() => {
     const cx = mapX(mode === 'ph' ? dome.criticalPoint.h : dome.criticalPoint.s);
@@ -267,7 +312,7 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
       return `L${x.toFixed(1)},${y.toFixed(1)}`;
     });
     return [`M${cx.toFixed(1)},${cy.toFixed(1)}`, ...pts].join(' ');
-  }, [dome, mode, activeRange]);
+  }, [dome, mode, mapX, mapY]);
 
   const qualityLines = useMemo(() => {
     if (!showQuality) return [];
@@ -281,7 +326,7 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
         .join(' ');
       return { q, d };
     });
-  }, [dome, mode, showQuality, activeRange]);
+  }, [dome, mode, showQuality, mapX, mapY]);
 
   const xTicks = useMemo(() => {
     const span = activeRange.xMax - activeRange.xMin;
@@ -312,22 +357,25 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
     return arr;
   }, [activeRange, mode]);
 
-  const toSvgPath = (coords: DiagramCoordinate[]) =>
-    coords
-      .map((pt, idx) => {
-        const x = mapX(mode === 'ph' ? pt.h : pt.s);
-        const y = mapY(mode === 'ph' ? pt.P_bar : pt.T_C);
-        return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' ');
+  const toSvgPath = useCallback(
+    (coords: DiagramCoordinate[]) =>
+      coords
+        .map((pt, idx) => {
+          const x = mapX(mode === 'ph' ? pt.h : pt.s);
+          const y = mapY(mode === 'ph' ? pt.P_bar : pt.T_C);
+          return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+        })
+        .join(' '),
+    [mapX, mapY, mode]
+  );
 
   const cycleSvgPath = useMemo(
     () => (diagramPath.length ? toSvgPath(diagramPath) : ''),
-    [diagramPath, mode, activeRange]
+    [diagramPath, toSvgPath]
   );
   const baselineSvgPath = useMemo(
     () => (baselinePath.length ? toSvgPath(baselinePath) : ''),
-    [baselinePath, mode, activeRange]
+    [baselinePath, toSvgPath]
   );
 
   const getSvgCoords = (clientX: number, clientY: number) => {
@@ -396,38 +444,60 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
     }
 
     if (svgX < PAD.left || svgX > PAD.left + PLOT_W || svgY < PAD.top || svgY > PAD.top + PLOT_H) {
-      setProbe(null);
+      if (probeRafRef.current !== null) {
+        cancelAnimationFrame(probeRafRef.current);
+        probeRafRef.current = null;
+      }
+      setProbe((prev) => (prev === null ? prev : null));
       return;
     }
 
-    const coords = unmap(svgX, svgY);
-    if (mode === 'ph' && coords.h !== undefined && coords.P_bar !== undefined) {
-      const st = getStateFromPh(refrigerantId, coords.P_bar, coords.h);
-      const phaseLabel =
-        st.phase === 'saturated' && st.x !== null
-          ? `Bifásico (x = ${st.x.toFixed(2)})`
-          : st.phase === 'subcooled'
-            ? 'Líquido subresfriado'
-            : st.phase === 'superheated'
-              ? 'Vapor superaquecido'
-              : 'Supercrítico';
-      setProbe({
-        svgX,
-        svgY,
-        h: coords.h,
-        P_bar: coords.P_bar,
-        T_C: st.T_C,
-        phaseText: phaseLabel,
-      });
-    } else if (coords.s !== undefined && coords.T_C !== undefined) {
-      setProbe({
-        svgX,
-        svgY,
-        s: coords.s,
-        T_C: coords.T_C,
-        phaseText: 'Coordenada T–s',
-      });
+    if (probeRafRef.current !== null) {
+      cancelAnimationFrame(probeRafRef.current);
     }
+    const nextX = svgX;
+    const nextY = svgY;
+    probeRafRef.current = requestAnimationFrame(() => {
+      probeRafRef.current = null;
+      const coords = unmap(nextX, nextY);
+      if (mode === 'ph' && coords.h !== undefined && coords.P_bar !== undefined) {
+        try {
+          const st = getStateFromPh(refrigerantId, coords.P_bar, coords.h);
+          const phaseLabel =
+            st.phase === 'saturated' && st.x !== null
+              ? `Bifásico (x = ${st.x.toFixed(2)})`
+              : st.phase === 'subcooled'
+                ? 'Líquido subresfriado'
+                : st.phase === 'superheated'
+                  ? 'Vapor superaquecido'
+                  : 'Supercrítico';
+          setProbe({
+            svgX: nextX,
+            svgY: nextY,
+            h: coords.h,
+            P_bar: coords.P_bar,
+            T_C: st.T_C,
+            phaseText: phaseLabel,
+          });
+        } catch {
+          setProbe({
+            svgX: nextX,
+            svgY: nextY,
+            h: coords.h,
+            P_bar: coords.P_bar,
+            phaseText: 'Fora do domínio de saturação',
+          });
+        }
+      } else if (coords.s !== undefined && coords.T_C !== undefined) {
+        setProbe({
+          svgX: nextX,
+          svgY: nextY,
+          s: coords.s,
+          T_C: coords.T_C,
+          phaseText: 'Coordenada T–s',
+        });
+      }
+    });
   };
 
   const handleMouseUp = () => {
@@ -464,6 +534,332 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
   const sUnit = unitSystem === 'IP' ? 'BTU/(lb·°R)' : 'kJ/(kg·K)';
   const pUnit = getPressureUnitLabel(unitSystem, pressureBasis, siPressureUnit);
   const tUnit = unitSystem === 'IP' ? '°F' : '°C';
+
+  // Memoize ALL cycle geometry, arrow placements, and state labels strictly WITHOUT
+  // depending on hoveredPointId, selectedPointId, activePointIds, probe, or dragBox.
+  // This guarantees zero layout/arrow/label tremor during pointer hover or crosshair movement.
+  const chartLayout = useMemo(() => {
+    const plotBounds = { x: PAD.left + 4, y: PAD.top + 4, w: PLOT_W - 8, h: PLOT_H - 8 };
+    const resolveAuxColor = (colorToken?: AuxiliaryDiagramPath['colorToken']) =>
+      colorToken === 'teal'
+        ? 'var(--adw-teal, #0d9488)'
+        : colorToken === 'blue'
+          ? 'var(--adw-accent)'
+          : colorToken === 'purple'
+            ? 'var(--adw-purple)'
+            : colorToken === 'green'
+              ? 'var(--adw-success, #26a269)'
+              : colorToken === 'muted'
+                ? 'var(--adw-fg-muted)'
+                : 'var(--adw-orange)';
+
+    const pointObstacles: DiagramObstacle[] = showActiveCycle
+      ? cyclePoints.map((pt) => ({
+          kind: 'circle',
+          x: mapX(mode === 'ph' ? pt.state.h : pt.state.s),
+          y: mapY(mode === 'ph' ? pt.state.P_bar : pt.state.T_C),
+          r: pt.kind === 'isentropic-reference' ? 8 : 9,
+          id: `pt-${pt.id}`,
+        }))
+      : [];
+
+    const critLabelStr = `Pcrit (${critTDisp.value.toFixed(1)} ${tUnit} / ${critPDisp.value.toFixed(unitSystem === 'SI' && siPressureUnit === 'kPa' ? 0 : 1)} ${critPDisp.unit})`;
+    const critW = estimateLabelWidth(critLabelStr, 10);
+    const critLabelX = critX > PAD.left + PLOT_W * 0.58 ? critX - 8 - critW : critX + 7;
+
+    const propertyLabelObstacles: DiagramObstacle[] = [];
+    for (const iso of isothermsPh) {
+      const labelPt = iso.pts[Math.floor(iso.pts.length * 0.24)];
+      const lx = labelPt ? mapX(labelPt.h) + 4 : -1;
+      const ly = labelPt ? mapY(labelPt.P_bar) - 4 : -1;
+      if (
+        labelPt &&
+        lx > PAD.left + 8 &&
+        lx < PAD.left + PLOT_W - 38 &&
+        ly > PAD.top + 14 &&
+        ly < PAD.top + PLOT_H - 12
+      ) {
+        const tStr = `${Math.round(convertTempFromC(iso.T_C, unitSystem).value)}${tUnit}`;
+        const w = estimateLabelWidth(tStr, 9.5);
+        propertyLabelObstacles.push({ kind: 'rect', x: lx, y: ly - 9.5, w, h: 11, id: `prop-iso-${iso.T_C}` });
+      }
+    }
+    for (const isen of isentropesPh) {
+      const labelPt = isen.pts[Math.floor(isen.pts.length * 0.82)];
+      const lx = labelPt ? mapX(labelPt.h) + 3 : -1;
+      const ly = labelPt ? mapY(labelPt.P_bar) + 10 : -1;
+      const sDisp = convertEntropyFromKJkgK(isen.sVal, unitSystem, datumOffset.sOffsetKJkgK).value;
+      const sStr = `s=${sDisp.toFixed(2)}`;
+      const sW = estimateLabelWidth(sStr, 9);
+      const overlapsCrit =
+        lx + sW > critLabelX - 4 &&
+        lx < critLabelX + critW + 4 &&
+        ly > critY - 19 &&
+        ly - 10 < critY + 2;
+      if (
+        labelPt &&
+        !overlapsCrit &&
+        lx > PAD.left + 8 &&
+        lx < PAD.left + PLOT_W - 44 &&
+        ly > PAD.top + 14 &&
+        ly < PAD.top + PLOT_H - 10
+      ) {
+        propertyLabelObstacles.push({ kind: 'rect', x: lx, y: ly - 9, w: sW, h: 11, id: `prop-isen-${isen.sVal.toFixed(2)}` });
+      }
+    }
+    for (const isob of isobarsTs) {
+      const labelPt = isob.pts[Math.floor(isob.pts.length * 0.85)];
+      const lx = labelPt ? mapX(labelPt.s) - 36 : -1;
+      const ly = labelPt ? mapY(labelPt.T_C) - 4 : -1;
+      if (
+        labelPt &&
+        lx > PAD.left + 8 &&
+        lx < PAD.left + PLOT_W - 36 &&
+        ly > PAD.top + 12 &&
+        ly < PAD.top + PLOT_H - 10
+      ) {
+        const pDisp = convertPressureFromBar(isob.P_bar, unitSystem, pressureBasis, siPressureUnit);
+        const pStr = `${pDisp.value.toFixed(unitSystem === 'SI' && siPressureUnit === 'kPa' ? 0 : 1)} ${pDisp.unit}`;
+        const w = estimateLabelWidth(pStr, 9);
+        propertyLabelObstacles.push({ kind: 'rect', x: lx, y: ly - 9, w, h: 11, id: `prop-isob-${isob.P_bar}` });
+      }
+    }
+
+    const baseObstacles: DiagramObstacle[] = [
+      ...pointObstacles,
+      { kind: 'circle', x: critX, y: critY, r: 7, id: 'crit-dot' },
+      { kind: 'rect', x: critLabelX, y: critY - 15, w: critW, h: 14, id: 'crit-lbl' },
+      ...propertyLabelObstacles,
+    ];
+
+    const CHART_ARROW_POLYGON = [
+      { x: -6.0, y: -4.4 },
+      { x: 6.4, y: 0 },
+      { x: -6.0, y: 4.4 },
+      { x: -3.4, y: 0 },
+    ] as const;
+
+    const visibleAux = showActiveCycle
+      ? auxiliaryPaths.filter(
+          (seg) => seg.points.length >= 2 && (seg.type === 'main' || seg.type === 'throttling' || showAuxiliaryPaths)
+        )
+      : [];
+    const arrowObstacles: DiagramObstacle[] = [...baseObstacles];
+    const arrowDiagnostics: ArrowPlacementResult[] = [];
+    const placedProcessArrows: Array<{
+      id: string;
+      color: string;
+      arrow: PlacedArrow;
+      kind: 'process' | 'isentropic' | 'baseline';
+      dim?: boolean;
+    }> = [];
+    const allLineSegments: Array<{ a: Point2D; b: Point2D }> = [];
+
+    const renderedAux = visibleAux.map((seg) => {
+      const isMain = seg.type === 'main';
+      const strokeColor = resolveAuxColor(seg.colorToken);
+      const dash =
+        seg.style === 'dashed'
+          ? '6 4'
+          : seg.style === 'dotted'
+            ? '2.5 3.5'
+            : undefined;
+      const ptsPx = seg.points.map((pt) => ({
+        x: mapX(mode === 'ph' ? pt.h : pt.s),
+        y: mapY(mode === 'ph' ? pt.P_bar : pt.T_C),
+      }));
+      for (let i = 0; i < ptsPx.length - 1; i++) {
+        allLineSegments.push({ a: ptsPx[i], b: ptsPx[i + 1] });
+      }
+      const d = ptsPx
+        .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+        .join(' ');
+      if (seg.arrow !== false) {
+        const res = placeFlowArrowsWithDiagnostics(ptsPx, arrowObstacles, {
+          id: seg.id,
+          bounds: plotBounds,
+          maxArrows: 1,
+          endPadding: 8,
+          symbolPolygon: CHART_ARROW_POLYGON,
+          strokeWidth: 2.2,
+          haloPad: 0.4,
+          fullScale: 1.0,
+          compactScale: 0.78,
+          minReadableScale: 0.62,
+          minClearance: 0.05,
+          minSegmentLength: 16,
+          allowCallout: true,
+        });
+        arrowDiagnostics.push(res);
+        for (const a of res.arrows) {
+          placedProcessArrows.push({
+            id: seg.id,
+            color: strokeColor,
+            arrow: a,
+            kind: 'process',
+          });
+          arrowObstacles.push(arrowToObstacle(a, `arrow-${seg.id}`, 0.5));
+        }
+      }
+      return { seg, isMain, strokeColor, dash, d };
+    });
+
+    if (showActiveCycle && auxiliaryPaths.length === 0 && diagramPath.length >= 2) {
+      const polyPx = diagramPath.map((pt) => ({
+        x: mapX(mode === 'ph' ? pt.h : pt.s),
+        y: mapY(mode === 'ph' ? pt.P_bar : pt.T_C),
+      }));
+      for (let i = 0; i < polyPx.length - 1; i++) {
+        allLineSegments.push({ a: polyPx[i], b: polyPx[i + 1] });
+      }
+      const fbRes = placeFlowArrowsWithDiagnostics(polyPx, arrowObstacles, {
+        id: 'fallback-cycle',
+        bounds: plotBounds,
+        maxArrows: 4,
+        minSpacing: 95,
+        endPadding: 8,
+        symbolPolygon: CHART_ARROW_POLYGON,
+        strokeWidth: 2.2,
+        haloPad: 0.4,
+        fullScale: 1.0,
+        compactScale: 0.78,
+        minReadableScale: 0.62,
+        minClearance: 0.05,
+        minSegmentLength: 16,
+        minExtraSegmentLength: 38,
+        allowCallout: true,
+      });
+      arrowDiagnostics.push(fbRes);
+      for (const a of fbRes.arrows) {
+        placedProcessArrows.push({
+          id: `fallback-${a.segmentIndex}`,
+          color: 'var(--adw-orange)',
+          arrow: a,
+          kind: 'process',
+        });
+        arrowObstacles.push(arrowToObstacle(a, `arrow-fb-${a.segmentIndex}`, 0.5));
+      }
+    }
+
+    const renderedIsentropic =
+      showActiveCycle && showIdealIsentropic
+        ? isentropicPaths
+            .filter((s) => s.points.length >= 2)
+            .map((seg) => {
+              const ptsPx = seg.points.map((pt) => ({
+                x: mapX(mode === 'ph' ? pt.h : pt.s),
+                y: mapY(mode === 'ph' ? pt.P_bar : pt.T_C),
+              }));
+              for (let i = 0; i < ptsPx.length - 1; i++) {
+                allLineSegments.push({ a: ptsPx[i], b: ptsPx[i + 1] });
+              }
+              const d = ptsPx
+                .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+                .join(' ');
+              const res = placeFlowArrowsWithDiagnostics(ptsPx, arrowObstacles, {
+                id: `ideal-${seg.label}`,
+                bounds: plotBounds,
+                maxArrows: 1,
+                endPadding: 8,
+                symbolPolygon: CHART_ARROW_POLYGON,
+                strokeWidth: 2.0,
+                haloPad: 0.35,
+                fullScale: 0.85,
+                compactScale: 0.72,
+                minReadableScale: 0.62,
+                minClearance: 0.05,
+                minSegmentLength: 16,
+                allowCallout: true,
+              });
+              arrowDiagnostics.push(res);
+              for (const a of res.arrows) {
+                placedProcessArrows.push({
+                  id: `ideal-${seg.label}`,
+                  color: 'var(--adw-fg-muted)',
+                  arrow: a,
+                  kind: 'isentropic',
+                  dim: true,
+                });
+                arrowObstacles.push(arrowToObstacle(a, `arrow-ideal-${seg.label}`, 0.5));
+              }
+              return { seg, d };
+            })
+        : [];
+
+    const failedDiagCount = arrowDiagnostics.filter((d) => d.status !== 'placed').length;
+
+    const labelItems: LabelItem[] = showActiveCycle
+      ? cyclePoints.map((pt) => {
+          const cx = mapX(mode === 'ph' ? pt.state.h : pt.state.s);
+          const cy = mapY(mode === 'ph' ? pt.state.P_bar : pt.state.T_C);
+          const isIsentropic = pt.kind === 'isentropic-reference';
+          return {
+            id: pt.id,
+            text: pt.id,
+            anchorX: cx,
+            anchorY: cy,
+            fontSize: 11,
+            markerRadius: isIsentropic ? 6 : 6.5,
+            preferredSide: isIsentropic
+              ? 'top-left'
+              : pt.id === '1' || pt.id === '1L' || pt.id === '1H'
+                ? 'bottom-right'
+                : pt.id === '4' || pt.id === '4L' || pt.id === '4H'
+                  ? 'bottom-left'
+                  : pt.id === '7'
+                    ? 'bottom-right'
+                    : 'top-right',
+            priority: isIsentropic ? 1 : 2,
+          };
+        })
+      : [];
+    const placedLabels = placeDiagramLabels(labelItems, plotBounds, arrowObstacles, allLineSegments);
+    const labelById = new Map(placedLabels.map((l) => [l.id, l]));
+
+    const markerCoords = showActiveCycle
+      ? cyclePoints.map((pt) => ({
+          pt,
+          cx: mapX(mode === 'ph' ? pt.state.h : pt.state.s),
+          cy: mapY(mode === 'ph' ? pt.state.P_bar : pt.state.T_C),
+          isIsentropic: pt.kind === 'isentropic-reference',
+        }))
+      : [];
+
+    return {
+      renderedAux,
+      renderedIsentropic,
+      placedProcessArrows,
+      arrowDiagnostics,
+      failedDiagCount,
+      placedLabels,
+      labelById,
+      markerCoords,
+    };
+  }, [
+    showActiveCycle,
+    showAuxiliaryPaths,
+    showIdealIsentropic,
+    cyclePoints,
+    auxiliaryPaths,
+    isentropicPaths,
+    diagramPath,
+    isothermsPh,
+    isentropesPh,
+    isobarsTs,
+    mapX,
+    mapY,
+    mode,
+    critX,
+    critY,
+    critTDisp.value,
+    critPDisp.value,
+    critPDisp.unit,
+    tUnit,
+    unitSystem,
+    siPressureUnit,
+    pressureBasis,
+    datumOffset.sOffsetKJkgK,
+  ]);
 
   return (
     <div className="adw-card overflow-hidden">
@@ -596,8 +992,13 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
           onMouseUp={handleMouseUp}
           onDoubleClick={() => setZoomRange(null)}
           onMouseLeave={() => {
+            if (probeRafRef.current !== null) {
+              cancelAnimationFrame(probeRafRef.current);
+              probeRafRef.current = null;
+            }
             setProbe(null);
             setDragBox(null);
+            onHoverPoint?.(null);
           }}
           className="h-auto w-full select-none cursor-crosshair"
           role="img"
@@ -660,123 +1061,144 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
           })}
 
           <g clipPath={`url(#${plotClipId})`}>
-            {isothermsPh.map((iso) => {
-              const d = iso.pts
-                .map((pt, i) => `${i === 0 ? 'M' : 'L'}${mapX(pt.h).toFixed(1)},${mapY(pt.P_bar).toFixed(1)}`)
-                .join(' ');
-              const labelPt = iso.pts[Math.floor(iso.pts.length * 0.24)];
-              const lx = labelPt ? mapX(labelPt.h) + 4 : -1;
-              const ly = labelPt ? mapY(labelPt.P_bar) - 4 : -1;
-              const labelVisible =
-                labelPt &&
-                lx > PAD.left + 8 &&
-                lx < PAD.left + PLOT_W - 38 &&
-                ly > PAD.top + 14 &&
-                ly < PAD.top + PLOT_H - 12;
-              const tDisp = convertTempFromC(iso.T_C, unitSystem).value;
-              return (
-                <g key={`iso-${iso.T_C}`}>
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke="var(--adw-success)"
-                    strokeOpacity={0.35}
-                    strokeWidth={1}
-                    strokeDasharray="3 3"
-                  />
-                  {labelVisible && (
-                    <text
-                      x={lx}
-                      y={ly}
-                      fill="var(--adw-success)"
-                      fillOpacity={0.85}
-                      className="font-mono text-[9.5px]"
-                    >
-                      {Math.round(tDisp)}
-                      {tUnit}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
+            {(() => {
+              const critLabelStr = `Pcrit (${critTDisp.value.toFixed(1)} ${tUnit} / ${critPDisp.value.toFixed(unitSystem === 'SI' && siPressureUnit === 'kPa' ? 0 : 1)} ${critPDisp.unit})`;
+              const critW = estimateLabelWidth(critLabelStr, 10);
+              const critLabelX = critX > PAD.left + PLOT_W * 0.58 ? critX - 8 - critW : critX + 7;
 
-            {isentropesPh.map((isen) => {
-              const d = isen.pts
-                .map((pt, i) => `${i === 0 ? 'M' : 'L'}${mapX(pt.h).toFixed(1)},${mapY(pt.P_bar).toFixed(1)}`)
-                .join(' ');
-              const labelPt = isen.pts[Math.floor(isen.pts.length * 0.82)];
-              const lx = labelPt ? mapX(labelPt.h) + 3 : -1;
-              const ly = labelPt ? mapY(labelPt.P_bar) + 10 : -1;
-              const labelVisible =
-                labelPt &&
-                lx > PAD.left + 8 &&
-                lx < PAD.left + PLOT_W - 44 &&
-                ly > PAD.top + 14 &&
-                ly < PAD.top + PLOT_H - 10;
-              const sDisp = convertEntropyFromKJkgK(isen.sVal, unitSystem, datumOffset.sOffsetKJkgK).value;
               return (
-                <g key={`isen-${isen.sVal.toFixed(3)}`}>
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke="var(--adw-purple)"
-                    strokeOpacity={0.28}
-                    strokeWidth={1}
-                    strokeDasharray="5 3"
-                  />
-                  {labelVisible && (
-                    <text
-                      x={lx}
-                      y={ly}
-                      fill="var(--adw-purple)"
-                      fillOpacity={0.8}
-                      className="font-mono text-[9px]"
-                    >
-                      s={sDisp.toFixed(2)}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
+                <>
+                  {isothermsPh.map((iso) => {
+                    const d = iso.pts
+                      .map((pt, i) => `${i === 0 ? 'M' : 'L'}${mapX(pt.h).toFixed(1)},${mapY(pt.P_bar).toFixed(1)}`)
+                      .join(' ');
+                    const labelPt = iso.pts[Math.floor(iso.pts.length * 0.24)];
+                    const lx = labelPt ? mapX(labelPt.h) + 4 : -1;
+                    const ly = labelPt ? mapY(labelPt.P_bar) - 4 : -1;
+                    const labelVisible =
+                      labelPt &&
+                      lx > PAD.left + 8 &&
+                      lx < PAD.left + PLOT_W - 38 &&
+                      ly > PAD.top + 14 &&
+                      ly < PAD.top + PLOT_H - 12;
+                    const tDisp = convertTempFromC(iso.T_C, unitSystem).value;
+                    return (
+                      <g key={`iso-${iso.T_C}`}>
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="var(--adw-success)"
+                          strokeOpacity={0.35}
+                          strokeWidth={1}
+                          strokeDasharray="3 3"
+                        />
+                        {labelVisible && (
+                          <text
+                            data-property-label="isotherm"
+                            x={lx}
+                            y={ly}
+                            fill="var(--adw-success)"
+                            fillOpacity={0.85}
+                            className="font-mono text-[9.5px]"
+                          >
+                            {Math.round(tDisp)}
+                            {tUnit}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
 
-            {isobarsTs.map((isob) => {
-              const d = isob.pts
-                .map((pt, i) => `${i === 0 ? 'M' : 'L'}${mapX(pt.s).toFixed(1)},${mapY(pt.T_C).toFixed(1)}`)
-                .join(' ');
-              const labelPt = isob.pts[Math.floor(isob.pts.length * 0.85)];
-              const lx = labelPt ? mapX(labelPt.s) - 36 : -1;
-              const ly = labelPt ? mapY(labelPt.T_C) - 4 : -1;
-              const labelVisible =
-                labelPt &&
-                lx > PAD.left + 8 &&
-                lx < PAD.left + PLOT_W - 36 &&
-                ly > PAD.top + 12 &&
-                ly < PAD.top + PLOT_H - 10;
-              const pDisp = convertPressureFromBar(isob.P_bar, unitSystem, pressureBasis, siPressureUnit);
-              return (
-                <g key={`isob-${isob.P_bar}`}>
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke="var(--adw-success)"
-                    strokeOpacity={0.35}
-                    strokeWidth={1}
-                    strokeDasharray="4 3"
-                  />
-                  {labelVisible && (
-                    <text
-                      x={lx}
-                      y={ly}
-                      fill="var(--adw-success)"
-                      fillOpacity={0.85}
-                      className="font-mono text-[9px]"
-                    >
-                      {pDisp.value.toFixed(unitSystem === 'SI' && siPressureUnit === 'kPa' ? 0 : 1)} {pDisp.unit}
-                    </text>
-                  )}
-                </g>
+                  {isentropesPh.map((isen) => {
+                    const d = isen.pts
+                      .map((pt, i) => `${i === 0 ? 'M' : 'L'}${mapX(pt.h).toFixed(1)},${mapY(pt.P_bar).toFixed(1)}`)
+                      .join(' ');
+                    const labelPt = isen.pts[Math.floor(isen.pts.length * 0.82)];
+                    const lx = labelPt ? mapX(labelPt.h) + 3 : -1;
+                    const ly = labelPt ? mapY(labelPt.P_bar) + 10 : -1;
+                    const sDisp = convertEntropyFromKJkgK(isen.sVal, unitSystem, datumOffset.sOffsetKJkgK).value;
+                    const sLabelStr = `s=${sDisp.toFixed(2)}`;
+                    const sW = estimateLabelWidth(sLabelStr, 9);
+                    const overlapsCrit =
+                      lx + sW > critLabelX - 4 &&
+                      lx < critLabelX + critW + 4 &&
+                      ly > critY - 19 &&
+                      ly - 10 < critY + 2;
+                    const labelVisible =
+                      labelPt &&
+                      !overlapsCrit &&
+                      lx > PAD.left + 8 &&
+                      lx < PAD.left + PLOT_W - 44 &&
+                      ly > PAD.top + 14 &&
+                      ly < PAD.top + PLOT_H - 10;
+                    return (
+                      <g key={`isen-${isen.sVal.toFixed(3)}`}>
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="var(--adw-purple)"
+                          strokeOpacity={0.28}
+                          strokeWidth={1}
+                          strokeDasharray="5 3"
+                        />
+                        {labelVisible && (
+                          <text
+                            data-property-label="isentrope"
+                            x={lx}
+                            y={ly}
+                            fill="var(--adw-purple)"
+                            fillOpacity={0.8}
+                            className="font-mono text-[9px]"
+                          >
+                            s={sDisp.toFixed(2)}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+
+                  {isobarsTs.map((isob) => {
+                    const d = isob.pts
+                      .map((pt, i) => `${i === 0 ? 'M' : 'L'}${mapX(pt.s).toFixed(1)},${mapY(pt.T_C).toFixed(1)}`)
+                      .join(' ');
+                    const labelPt = isob.pts[Math.floor(isob.pts.length * 0.85)];
+                    const lx = labelPt ? mapX(labelPt.s) - 36 : -1;
+                    const ly = labelPt ? mapY(labelPt.T_C) - 4 : -1;
+                    const labelVisible =
+                      labelPt &&
+                      lx > PAD.left + 8 &&
+                      lx < PAD.left + PLOT_W - 36 &&
+                      ly > PAD.top + 12 &&
+                      ly < PAD.top + PLOT_H - 10;
+                    const pDisp = convertPressureFromBar(isob.P_bar, unitSystem, pressureBasis, siPressureUnit);
+                    return (
+                      <g key={`isob-${isob.P_bar}`}>
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="var(--adw-success)"
+                          strokeOpacity={0.35}
+                          strokeWidth={1}
+                          strokeDasharray="4 3"
+                        />
+                        {labelVisible && (
+                          <text
+                            data-property-label="isobar"
+                            x={lx}
+                            y={ly}
+                            fill="var(--adw-success)"
+                            fillOpacity={0.85}
+                            className="font-mono text-[9px]"
+                          >
+                            {pDisp.value.toFixed(unitSystem === 'SI' && siPressureUnit === 'kPa' ? 0 : 1)} {pDisp.unit}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </>
               );
-            })}
+            })()}
 
             {qualityLines.map(({ q, d }) => (
               <path
@@ -798,10 +1220,15 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
 
             <circle cx={critX} cy={critY} r={4} fill="var(--adw-accent)" />
             <text
+              data-property-label="pcrit"
               x={critX > PAD.left + PLOT_W * 0.58 ? critX - 8 : critX + 7}
               y={critY - 5}
               textAnchor={critX > PAD.left + PLOT_W * 0.58 ? 'end' : 'start'}
               fill="var(--adw-fg)"
+              stroke="var(--adw-card-bg)"
+              strokeWidth={4}
+              strokeLinejoin="round"
+              paintOrder="stroke"
               className="font-mono text-[10px] font-semibold"
             >
               P<tspan dy="2" fontSize="7.5">crit</tspan>
@@ -812,63 +1239,247 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
               </tspan>
             </text>
 
-            {baselineSvgPath && showBaselineCycle && (
-              <path
-                d={baselineSvgPath}
-                fill="none"
-                stroke="var(--adw-purple)"
-                strokeWidth={2.0}
-                strokeDasharray="6 4"
-                strokeOpacity={0.8}
-                strokeLinejoin="round"
-              />
-            )}
+            <g
+              data-chart-diagnostics-failed={chartLayout.failedDiagCount}
+              data-chart-diagnostics-ids={chartLayout.arrowDiagnostics
+                .filter((d) => d.status !== 'placed')
+                .map((d) => d.pipeOrProcessId ?? '?')
+                .join(',')}
+              data-chart-diagnostics-detail={chartLayout.arrowDiagnostics
+                .filter((d) => d.status !== 'placed')
+                .map((d) => `${d.pipeOrProcessId ?? '?'}:${d.status}`)
+                .join(',')}
+            >
+              {/* Baseline reference path */}
+              {baselineSvgPath && showBaselineCycle && (
+                <path
+                  d={baselineSvgPath}
+                  fill="none"
+                  stroke="var(--adw-purple)"
+                  strokeWidth={2.0}
+                  strokeDasharray="6 4"
+                  strokeOpacity={0.8}
+                  strokeLinejoin="round"
+                  pointerEvents="none"
+                />
+              )}
 
-            {cycleSvgPath && showActiveCycle && (
-              <path
-                d={cycleSvgPath}
-                fill="none"
-                stroke="var(--adw-orange)"
-                strokeWidth={2.6}
-                strokeLinejoin="round"
-              />
-            )}
+              {/* Fallback cycle path (only when no auxiliaryPaths supplied) */}
+              {cycleSvgPath && showActiveCycle && auxiliaryPaths.length === 0 && (
+                <path
+                  d={cycleSvgPath}
+                  fill="none"
+                  stroke="var(--adw-orange)"
+                  strokeWidth={2.6}
+                  strokeLinejoin="round"
+                  pointerEvents="none"
+                />
+              )}
 
-            {showActiveCycle &&
-              cyclePoints.map((pt) => {
-                const cx = mapX(mode === 'ph' ? pt.state.h : pt.state.s);
-                const cy = mapY(mode === 'ph' ? pt.state.P_bar : pt.state.T_C);
-                const isIsentropic = pt.id.startsWith('2s');
-                const isSelected = activePointId === pt.id;
+              {/* Process path strokes (all 7 architectures) */}
+              {chartLayout.renderedAux.map(({ seg, isMain, strokeColor, dash, d }) => (
+                <g
+                  key={`aux-${seg.id}`}
+                  data-aux-path={seg.id}
+                  data-process-id={seg.id}
+                  data-aux-type={seg.type}
+                  pointerEvents="none"
+                >
+                  <title>{seg.label}</title>
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={strokeColor}
+                    strokeWidth={isMain ? 2.6 : 2.1}
+                    strokeDasharray={dash}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+                </g>
+              ))}
+
+              {/* Isentropic theoretical compression paths */}
+              {chartLayout.renderedIsentropic.map(({ seg, d }) => (
+                <path
+                  key={`ideal-${seg.label}`}
+                  data-isentropic-path={seg.label}
+                  data-process-id={`ideal-${seg.label}`}
+                  d={d}
+                  fill="none"
+                  stroke="var(--adw-fg-muted)"
+                  strokeWidth={1.7}
+                  strokeDasharray="4 4"
+                  strokeLinecap="round"
+                  opacity={0.85}
+                  pointerEvents="none"
+                />
+              ))}
+
+              {/* Discrete leader lines for callout flow arrows when on-path space is tight */}
+              {chartLayout.placedProcessArrows
+                .filter((item) => item.arrow.placement === 'callout' && item.arrow.leaderFrom && item.arrow.leaderTo)
+                .map((item, idx) => (
+                  <line
+                    key={`arrow-leader-${item.id}-${idx}`}
+                    data-arrow-callout-leader={item.id}
+                    x1={item.arrow.leaderFrom!.x.toFixed(1)}
+                    y1={item.arrow.leaderFrom!.y.toFixed(1)}
+                    x2={item.arrow.leaderTo!.x.toFixed(1)}
+                    y2={item.arrow.leaderTo!.y.toFixed(1)}
+                    stroke={item.color}
+                    strokeWidth={0.95}
+                    strokeOpacity={0.62}
+                    strokeDasharray="2.5 2.5"
+                    pointerEvents="none"
+                  />
+                ))}
+
+              {/* Flow direction arrows layer (above lines, strictly collision-free) */}
+              {chartLayout.placedProcessArrows.map((item, idx) => (
+                <g
+                  key={`arrow-${item.id}-${idx}`}
+                  data-chart-arrow={item.id}
+                  data-flow-arrow={item.id}
+                  data-process-id={item.id}
+                  data-arrow-kind={item.kind}
+                  data-arrow-placement={item.arrow.placement}
+                  data-arrow-angle={item.arrow.angleDeg.toFixed(1)}
+                  data-arrow-scale={item.arrow.scale.toFixed(2)}
+                  data-arrow-compact={item.arrow.compact ? 'true' : 'false'}
+                  data-arrow-status="placed"
+                  transform={`translate(${item.arrow.x.toFixed(1)},${item.arrow.y.toFixed(1)}) rotate(${item.arrow.angleDeg.toFixed(1)}) scale(${item.arrow.scale.toFixed(2)})`}
+                  pointerEvents="none"
+                >
+                  <polygon
+                    points="-6.0,-4.4 6.4,0 -6.0,4.4 -3.4,0"
+                    fill={item.color}
+                    fillOpacity={item.dim ? 0.86 : 1}
+                    stroke="var(--adw-card-bg)"
+                    strokeWidth={item.kind === 'isentropic' ? 2.0 : 2.2}
+                    strokeLinejoin="round"
+                    paintOrder="stroke"
+                  />
+                </g>
+              ))}
+
+              {/* Leader lines only for labels shifted significantly to prevent collision */}
+              {chartLayout.placedLabels
+                .filter((l) => l.needsLeader)
+                .map((l) => (
+                  <line
+                    key={`leader-${l.id}`}
+                    x1={l.anchorX.toFixed(1)}
+                    y1={l.anchorY.toFixed(1)}
+                    x2={l.leaderEndX.toFixed(1)}
+                    y2={l.leaderEndY.toFixed(1)}
+                    stroke="var(--adw-fg-subtle)"
+                    strokeWidth={0.9}
+                    strokeOpacity={0.75}
+                    pointerEvents="none"
+                  />
+                ))}
+
+              {/* State markers: fixed-geometry visuals (pointerEvents=none) + fixed transparent hitboxes */}
+              {chartLayout.markerCoords.map(({ pt, cx, cy, isIsentropic }) => {
+                const isSelected = selectedPointId === pt.id || activePointIds.includes(pt.id);
+                const isHovered = hoveredPointId === pt.id;
+                const isHighlighted = isSelected || isHovered;
+                const lbl = chartLayout.labelById.get(pt.id);
                 return (
                   <g
                     key={pt.id}
-                    className={onSelectPoint ? 'cursor-pointer' : undefined}
-                    onMouseEnter={() => onSelectPoint?.(pt.id)}
-                    onMouseLeave={() => onSelectPoint?.(null)}
+                    data-chart-point={pt.id}
+                    data-point-kind={pt.kind ?? 'thermodynamic'}
+                    data-marker-kind={isIsentropic ? 'isentropic-diamond' : 'real-circle'}
+                    data-selected={isSelected ? 'true' : 'false'}
+                    data-hovered={isHovered ? 'true' : 'false'}
                   >
-                    {isSelected && (
-                      <circle cx={cx} cy={cy} r={10} fill="var(--adw-accent)" fillOpacity={0.22} />
-                    )}
+                    <g pointerEvents="none" aria-hidden="true">
+                      {isHighlighted && (
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={10}
+                          fill="var(--adw-accent)"
+                          fillOpacity={isSelected ? 0.24 : 0.14}
+                        />
+                      )}
+                      {isIsentropic ? (
+                        <polygon
+                          points={`${cx},${cy - 5.6} ${cx + 5.6},${cy} ${cx},${cy + 5.6} ${cx - 5.6},${cy}`}
+                          fill="var(--adw-card-bg)"
+                          stroke={isHighlighted ? 'var(--adw-accent)' : 'var(--adw-fg-muted)'}
+                          strokeWidth={2.0}
+                          strokeLinejoin="round"
+                        />
+                      ) : (
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={5.5}
+                          fill={isHighlighted ? 'var(--adw-accent)' : 'var(--adw-orange)'}
+                          stroke="var(--adw-card-bg)"
+                          strokeWidth={1.8}
+                        />
+                      )}
+                      {lbl && (
+                        <text
+                          data-chart-label={pt.id}
+                          x={lbl.x.toFixed(1)}
+                          y={lbl.y.toFixed(1)}
+                          textAnchor={lbl.textAnchor}
+                          fill={
+                            isHighlighted
+                              ? 'var(--adw-accent-text)'
+                              : isIsentropic
+                                ? 'var(--adw-fg-muted)'
+                                : 'var(--adw-fg)'
+                          }
+                          stroke="var(--adw-card-bg)"
+                          strokeWidth={3.2}
+                          paintOrder="stroke"
+                          className="font-mono text-[11px] font-bold"
+                        >
+                          {pt.id}
+                        </text>
+                      )}
+                    </g>
                     <circle
+                      data-chart-hitbox={pt.id}
                       cx={cx}
                       cy={cy}
-                      r={isSelected ? 7 : isIsentropic ? 4 : 5.5}
-                      fill={isIsentropic ? 'var(--adw-card-bg)' : isSelected ? 'var(--adw-accent)' : 'var(--adw-orange)'}
-                      stroke={isIsentropic ? 'var(--adw-fg-muted)' : 'var(--adw-card-bg)'}
-                      strokeWidth={1.8}
+                      r={13}
+                      fill="transparent"
+                      pointerEvents="all"
+                      className={onSelectPoint || onHoverPoint ? 'cursor-pointer' : undefined}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={
+                        isIsentropic
+                          ? `Referência isentrópica ideal ${pt.id} — ${pt.label}`
+                          : `Ponto de estado ${pt.id} — ${pt.label}`
+                      }
+                      aria-pressed={isSelected}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onPointerEnter={() => onHoverPoint?.(pt.id)}
+                      onPointerLeave={() => onHoverPoint?.(null)}
+                      onFocus={() => onHoverPoint?.(pt.id)}
+                      onBlur={() => onHoverPoint?.(null)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectPoint?.(selectedPointId === pt.id ? null : pt.id);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectPoint?.(selectedPointId === pt.id ? null : pt.id);
+                        }
+                      }}
                     />
-                    <text
-                      x={cx + 8}
-                      y={cy - 6}
-                      fill={isSelected ? 'var(--adw-accent-text)' : 'var(--adw-fg)'}
-                      className="font-mono text-[11px] font-bold"
-                    >
-                      {pt.id}
-                    </text>
                   </g>
                 );
               })}
+            </g>
 
             {dragBox && !dragBox.isPan && (
               <rect
@@ -881,11 +1492,12 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
                 stroke="var(--adw-accent)"
                 strokeWidth={1.4}
                 strokeDasharray="4 2"
+                pointerEvents="none"
               />
             )}
 
             {probe && !dragBox && (
-              <g>
+              <g pointerEvents="none">
                 <line
                   x1={probe.svgX}
                   y1={PAD.top}
@@ -894,6 +1506,7 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
                   stroke="var(--adw-fg-subtle)"
                   strokeWidth={1}
                   strokeDasharray="4 3"
+                  pointerEvents="none"
                 />
                 <line
                   x1={PAD.left}
@@ -903,6 +1516,7 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
                   stroke="var(--adw-fg-subtle)"
                   strokeWidth={1}
                   strokeDasharray="4 3"
+                  pointerEvents="none"
                 />
               </g>
             )}
@@ -1003,7 +1617,66 @@ export const ThermoChart: React.FC<ThermoChartProps> = ({
                 style={{ opacity: showActiveCycle ? 1 : 0.4 }}
               >
                 <span className="inline-block h-0.5 w-4" style={{ backgroundColor: 'var(--adw-orange)' }} />
-                Ciclo ativo
+                Ciclo real
+              </button>
+            )}
+            {cyclePoints.length > 0 && (
+              <span className="inline-flex items-center gap-1.5">
+                <svg width="12" height="12" aria-hidden="true">
+                  <circle cx="6" cy="6" r="4" fill="var(--adw-orange)" stroke="var(--adw-card-bg)" strokeWidth="1.2" />
+                </svg>
+                Estado real
+              </span>
+            )}
+            {cyclePoints.some((p) => p.kind === 'isentropic-reference') && (
+              <span className="inline-flex items-center gap-1.5">
+                <svg width="12" height="12" aria-hidden="true">
+                  <polygon points="6,1.2 10.8,6 6,10.8 1.2,6" fill="var(--adw-card-bg)" stroke="var(--adw-fg-muted)" strokeWidth="1.6" />
+                </svg>
+                Referência isentrópica ideal (losango)
+              </span>
+            )}
+            {auxiliaryPaths.some((p) => p.type !== 'main' && p.type !== 'throttling') && (
+              <button
+                type="button"
+                onClick={() => setShowAuxiliaryPaths((v) => !v)}
+                className="inline-flex items-center gap-1.5 transition-opacity"
+                style={{ opacity: showAuxiliaryPaths ? 1 : 0.4 }}
+              >
+                <span
+                  className="inline-block h-0.5 w-4 border-t-2 border-dashed"
+                  style={{ borderColor: 'var(--adw-teal, #0d9488)' }}
+                />
+                {auxiliaryPaths.some((p) => p.type === 'economizer')
+                  ? 'Sangria / Economizer'
+                  : auxiliaryPaths.some((p) => p.type === 'flash-separation')
+                    ? 'Separação flash / fases'
+                    : 'Ramificação / expansão'}
+              </button>
+            )}
+            {auxiliaryPaths.some((p) => p.type === 'mixing' || p.id === 'flash-intercool-2-3') && (
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="inline-block h-0.5 w-4 border-t-2 border-dotted"
+                  style={{ borderColor: 'var(--adw-purple)' }}
+                />
+                {auxiliaryPaths.some((p) => p.type === 'mixing')
+                  ? 'Mistura (2+6v→3)'
+                  : 'Resfr. interm. (2→3)'}
+              </span>
+            )}
+            {isentropicPaths.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowIdealIsentropic((v) => !v)}
+                className="inline-flex items-center gap-1.5 transition-opacity"
+                style={{ opacity: showIdealIsentropic ? 1 : 0.4 }}
+              >
+                <span
+                  className="inline-block h-0.5 w-4 border-t-2 border-dashed"
+                  style={{ borderColor: 'var(--adw-fg-muted)' }}
+                />
+                Isentrópica (s = cte)
               </button>
             )}
             {baselinePath.length > 0 && (

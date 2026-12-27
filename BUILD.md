@@ -1,21 +1,20 @@
-# Guia de Compilação e Empacotamento — Isobar 2.1.2-rc.2
+# Guia de Compilação e Empacotamento — Isobar 2.2.0-rc.9
 
-Este documento descreve como compilar o **Isobar 2.1.2-rc.2** a partir do código-fonte (`Isobar-2.1.2-rc.2-source.zip`), executar a suíte de testes e gerar o pacote distribuível `Isobar-2.1.2-rc.2-x86_64.AppImage`.
+Este documento descreve como compilar o **Isobar 2.2.0-rc.8** para **Linux AppImage Type 2** (`dist-desktop/`) e **Web PWA** (`dist-web/`), executar a suíte de testes e gerar os pacotes reproduzíveis.
 
 ---
 
 ## 1. Ambiente e Ferramentas Exigidas (Build)
 
-- **Sistema operacional alvo:** Linux `x86_64`
-- **Node.js:** `>= 20.19.0` (linha `20.x`) ou `>= 22.12.0` (linha `22.x`+), conforme exigência do `vite@8.4.1` (`^20.19.0 || >=22.12.0`)
-- **Compilador C:** `gcc` (compatível com C11/POSIX e `-pthread`)
-- **Biblioteca C padrão:** `glibc` + cabeçalhos de desenvolvimento (`libc6-dev`)
+- **Sistema operacional alvo (AppImage):** Linux `x86_64`
+- **Node.js:** `^22.12.0 || >=24.0.0` (testado no CI com `26.x` e `24.x`)
+- **Compilador C:** `gcc` (C11/POSIX e `-pthread`) + `glibc` / `libc6-dev`
 - **Empacotamento AppImage Type 2 (obrigatório um dos seguintes):**
   - `appimagetool` + `appimage/runtime-x86_64`, **ou**
   - `mksquashfs` (`squashfs-tools`) + `appimage/runtime-x86_64`, **ou**
   - `python3` (somente em tempo de build) + `appimage/make_squashfs.py` + `appimage/runtime-x86_64`
 
-> **Nota importante:** O fallback antigo `runtime.c` + `tar.gz` foi **removido**. Se nenhuma ferramenta SquashFS estiver disponível, o script falhará explicitamente indicando as dependências ausentes. Em tempo de execução no usuário final, Node.js e Python **não** são necessários.
+> Em tempo de execução no usuário final, Node.js e Python **não** são necessários.
 
 ---
 
@@ -25,72 +24,101 @@ Este documento descreve como compilar o **Isobar 2.1.2-rc.2** a partir do códig
 npm ci
 ```
 
-A incompatibilidade anterior entre `vite@8.4.1` e `esbuild` foi corrigida (`esbuild@^0.28.0`), e os pacotes não utilizados (`@google/genai`, `dotenv`) foram removidos. Não é necessário utilizar `--legacy-peer-deps`.
-
-*(Alternativamente, para quem utiliza Bun: `bun install --frozen-lockfile` utilizando o `bun.lock` sincronizado.)*
+*(Alternativamente, com Bun: `bun install --frozen-lockfile` utilizando o `bun.lock` sincronizado.)*
 
 ---
 
-## 3. Verificação de Tipagem, Segurança e Suíte de Testes
+## 3. Verificação de Tipagem, Lint, Auditoria e Testes
 
 ```bash
-# 1. Verificação estática TypeScript (frontend + servidor + testes)
+# 1. Verificação estrita de tipos TypeScript (strict: true)
+npm run typecheck
+
+# 2. Análise estática ESLint (flat config)
 npm run lint
 
-# 2. Suíte automatizada completa (termodinâmica, Pix BR Code, servidor C, segurança Express)
+# 3. Suíte automatizada completa (inclui topologia, física, Pix, PDF, fallback e segurança)
 npm test
 
-# 3. Auditoria de vulnerabilidades conhecidas
-npm audit
+# 4. Auditoria completa e auditoria de produção
+npm audit --audit-level=high
+npm audit --omit=dev --audit-level=high
 ```
 
 O comando `npm test` executa:
-- `src/thermo/thermo.test.ts` — CoolProp WASM, ciclos de 1 e 2 estágios, cascata, líquido bombeado, transcrítico `CO₂`, fluidos secundários, psicrometria, trocadores, tubulações, carga térmica e persistência XDG.
-- `src/utils/pixBrCode.test.ts` — EMVCo/BCB BR Code, `CRC16-CCITT`, decodificação real do QR Code PNG com `jsQR` + `pngjs` e validação KaTeX offline.
-- `tests/isobarServer.test.ts` — compilação isolada de `appimage/isobar-server.c`, inicialização com `PATH=""`, vínculo estrito em `127.0.0.1`, travessia de diretório, symlinks, XDG v1/v2 e `SIGTERM`.
-- `tests/expressSecurity.test.ts` — validação de endereço padrão `127.0.0.1`, bloqueio DNS rebinding (`Host`), proteção `Origin`/`Sec-Fetch-Site` e `Content-Type`, proteção de `POST /api/appimage/build` e `?rebuild=1` por token administrativo/modo produção e confinamento de download.
+- `src/thermo/thermo.test.ts` — CoolProp WASM, ciclos, fluidos secundários, psicrometria, trocadores, tubulações, carga térmica e persistência XDG.
+- `src/thermo/cyclesPhysics.test.ts` — todas as 7 arquiteturas, `equipmentPowers`, curvas reais `isentropicPaths` (`s = cte`), separação de potências do ciclo inundado, `frictionFactorHaaland` laminar `64/Re` + `RangeError`, validação unificada de psicrometria, CSV RFC 4180 CRLF e validação/deduplicação de importação de cenários.
+- `src/components/schematic/topology.test.ts` — portas de equipamentos, continuidade geométrica `≤ 1` unidade SVG, IDs únicos, alinhamento 1:1 com `solveCycle()` (CoolProp), isolamento do cascata e completude física dos circuitos em Visão geral neutra (`validateOverviewCompleteness`).
+- `src/utils/pixBrCode.test.ts` — EMVCo/BCB BR Code, `CRC16-CCITT`, decodificação real do QR Code PNG via `jsQR` + `pngjs` e validação KaTeX offline.
+- `src/platform/webAdapter.test.ts` — fallback real para `localStorage` e tratamento de falha de gravação/cota.
+- `src/reports/pdfRichText.test.ts` — composição de subscritos/sobrescritos e símbolos científicos nos PDFs.
+- `tests/isobarServer.test.ts` — compilação isolada de `appimage/isobar-server.c`, `PATH=""`, `127.0.0.1`, travessia de diretório, symlinks, XDG v1/v2 e `SIGTERM`.
+- `tests/expressSecurity.test.ts` — `127.0.0.1` padrão, bloqueio DNS rebinding (`Host`), proteção `Origin`/`Sec-Fetch-Site`/`Content-Type`, token administrativo e confinamento de downloads.
 
 ---
 
-## 4. Build do Bundle Web Offline (`dist/`)
+## 4. Ícones Determinísticos (Opcional — já versionados)
 
 ```bash
-npm run build
+npm run icons
 ```
 
-Gera `dist/` contendo HTML, CSS, JS, fontes `IBM Plex Sans`, `JetBrains Mono` e `KaTeX` (`.woff2`), além de `wasm/coolprop.wasm` e `wasm/coolprop.js`.
+Executa `scripts/generate-icons.mjs` (rasterizador SDF supersampled com `pngjs`, sem dependências nativas como `rsvg-convert`/`PIL`) a partir dos SVGs mestres em `public/`, atualizando os PNGs de PWA (`public/apple-touch-icon.png`, `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`) e hicolor do AppImage (`16`–`512`).
 
 ---
 
-## 5. Compilação dos Binários Nativos e Geração do AppImage Type 2
+## 5. Build Dual: Desktop Offline (`dist-desktop/`) e Web PWA (`dist-web/`)
 
 ```bash
-bash appimage/build-appimage.sh
+# Bundle desktop offline (base '/', outDir 'dist-desktop', PWA desabilitado)
+npm run build:desktop
+
+# Bundle Web PWA para GitHub Pages (base '/Isobar/', outDir 'dist-web', Workbox sw.js + manifest)
+npm run build:web
 ```
 
-Etapas executadas pelo script:
-1. Executa `npm run build` para atualizar `dist/`.
-2. Monta `.appimage-out/AppDir/` com `AppRun`, `isobar.desktop`, `isobar.png`, `.DirIcon`, `isobar.appdata.xml`, documentação completa (`LICENSE`, `LICENSES.md`, `THIRD_PARTY_NOTICES.md`, `licenses/`, `README.md`, `BUILD.md`, `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`, `TEST_REPORT.md`) e `dist/`.
-3. Compila `appimage/isobar-server.c` (`gcc -O2 -s -Wall -Wextra -Werror -pthread`) e `appimage/isobar-webview.c` (`gcc -O2 -s -Wall -ldl`).
-4. Valida `.desktop` (quando `desktop-file-validate` está disponível) e gera `.appimage-out/Isobar-2.1.2-rc.2-x86_64.AppImage` estritamente no formato Type 2.
-5. Verifica automaticamente o cabeçalho ELF64 x86_64, a assinatura `AI\x02` no byte 8 e o superbloco SquashFS (`hsqs`) após o runtime.
+Ambos incluem `IBM Plex Sans`, `JetBrains Mono`, fontes do `KaTeX`, `DejaVuSans.ttf`/`DejaVuSans-Bold.ttf` (Unicode completo em PDFs offline) e `wasm/coolprop.wasm` (`8.9 MB`; limite de precache Workbox configurado em `12 MiB`).
 
 ---
 
-## 6. Pacote Fonte Reproduzível e Checksums
+## 6. Compilação dos Binários Nativos e AppImage Type 2
+
+```bash
+npm run package:appimage
+```
+
+O script `appimage/build-appimage.sh`:
+1. Reutiliza `dist-desktop/` pré-compilado (ou executa `npm run build:desktop` se ausente).
+2. Monta `.appimage-out/AppDir/` com `AppRun`, `isobar.desktop` (`X-AppImage-Version` sincronizado com `package.json`), ícones, `isobar.appdata.xml`, documentação, `licenses/` (`42` arquivos) e bundle offline.
+3. Compila `isobar-server.c` e `isobar-webview.c` e varre por cabeçalho `\x7fELF` **todos** os arquivos do `AppDir` mais o `appimage/runtime-x86_64` externo via `objdump -T` (e `objdump -f` para estáticos), falhando se qualquer símbolo exceder `GLIBC_2.34`.
+4. Gera `.appimage-out/Isobar-2.2.0-rc.8-x86_64.AppImage` estritamente no formato Type 2 e valida ELF64 x86_64 + `AI\x02` + superbloco SquashFS `hsqs`.
+
+---
+
+## 7. Pacote Fonte Reproduzível e Checksums
 
 ```bash
 npm run package:source
 ```
 
-Gera `.appimage-out/Isobar-2.1.2-rc.2-source.zip` com timestamps DOS determinísticos e ordenação alfabética (duas execuções consecutivas produzem exatamente o mesmo hash SHA-256). Para gerar o manifesto consolidado de integridade:
+Gera `.appimage-out/Isobar-2.2.0-rc.8-source.zip` de forma determinística (versão lida de `package.json`, excluindo `dist-desktop`, `dist-web`, `dev-dist`, `coverage`, `playwright-report`, `test-results`). Para gerar o manifesto consolidado:
 
 ```bash
-(cd .appimage-out && sha256sum Isobar-2.1.2-rc.2-x86_64.AppImage Isobar-2.1.2-rc.2-source.zip > Isobar-2.1.2-rc.2-SHA256SUMS.txt)
+(cd .appimage-out && sha256sum Isobar-2.2.0-rc.8-x86_64.AppImage Isobar-2.2.0-rc.8-source.zip > Isobar-2.2.0-rc.8-SHA256SUMS.txt)
 ```
 
 ---
 
-## 7. Variáveis de Ambiente do Servidor de Desenvolvimento (`server.ts`)
+## 8. Workflows GitHub Actions
 
-Consulte [`.env.example`](./.env.example). Por padrão o servidor vincula-se somente a `127.0.0.1`. Para acionar endpoints administrativos de build em desenvolvimento (`POST /api/appimage/build` ou `?rebuild=1`), defina `ISOBAR_ADMIN_TOKEN` e envie-o no header `Authorization: Bearer <token>` ou `X-Isobar-Admin-Token: <token>`.
+Todos os workflows de build/AppImage estão padronizados em `ubuntu-22.04` (com nota de migração antes da descontinuação do runner pelo GitHub Actions):
+
+- **`.github/workflows/ci.yml`** — verificação contínua sem upload de artifacts (Node `26.x` e `24.x`).
+- **`.github/workflows/preview-appimage.yml`** — disparo manual (`workflow_dispatch`) em `ubuntu-22.04` publicando pré-release rascunho `preview-<sha>` (`GLIBC <= 2.34`).
+- **`.github/workflows/release.yml`** — disparo em tags `v*` compatíveis com `package.json`; publica GitHub Pages somente se `vars.ENABLE_PAGES == 'true'`.
+
+---
+
+## 9. Variáveis de Ambiente (`server.ts`)
+
+Consulte [`.env.example`](./.env.example). Por padrão o servidor vincula-se somente a `127.0.0.1`. Para acionar builds administrativos em desenvolvimento, defina `ISOBAR_ADMIN_TOKEN`.

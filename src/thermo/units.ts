@@ -291,8 +291,8 @@ export function buildCsvString(
   rows: Array<Array<string | number>>
 ): string {
   const escape = (cell: string | number) => {
-    const s = String(cell);
-    if (/[",\n;]/.test(s)) {
+    const s = String(cell ?? '');
+    if (/[",\r\n;]/.test(s)) {
       return `"${s.replace(/"/g, '""')}"`;
     }
     return s;
@@ -301,35 +301,66 @@ export function buildCsvString(
     headers.map(escape).join(','),
     ...rows.map((r) => r.map(escape).join(',')),
   ];
-  return '\uFEFF' + lines.join('\n');
+  return '\uFEFF' + lines.join('\r\n');
+}
+
+export interface FileExportResult {
+  ok: boolean;
+  filename: string;
+  error?: string;
+}
+
+export function triggerBlobDownload(
+  filename: string,
+  content: string,
+  mimeType: string
+): FileExportResult {
+  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof Blob === 'undefined') {
+    return {
+      ok: false,
+      filename,
+      error: 'Ambiente sem suporte a download direto de arquivos.',
+    };
+  }
+  try {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    return { ok: true, filename };
+  } catch (err) {
+    return {
+      ok: false,
+      filename,
+      error: err instanceof Error ? err.message : 'Falha ao iniciar download do arquivo.',
+    };
+  }
 }
 
 export function downloadCsvFile(
   filename: string,
   headers: string[],
   rows: Array<Array<string | number>>
-): void {
+): FileExportResult {
   const csv = buildCsvString(headers, rows);
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return triggerBlobDownload(filename, csv, 'text/csv;charset=utf-8;');
 }
 
-export function downloadJsonFile(filename: string, data: unknown): void {
-  const json = JSON.stringify(data, null, 2);
-  const blob = new Blob([json], { type: 'application/json;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+export function downloadJsonFile(filename: string, data: unknown): FileExportResult {
+  try {
+    const json = JSON.stringify(data, null, 2);
+    return triggerBlobDownload(filename, json, 'application/json;charset=utf-8;');
+  } catch (err) {
+    return {
+      ok: false,
+      filename,
+      error: err instanceof Error ? err.message : 'Falha ao serializar JSON para exportação.',
+    };
+  }
 }

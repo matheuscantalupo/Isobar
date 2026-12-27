@@ -40,6 +40,7 @@ export const EvaluationModule: React.FC = () => {
   });
 
   const deferredInput = useDeferredValue(input);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
   const out = useMemo(() => evaluateSystemOperation(deferredInput), [deferredInput, coolpropTick]);
   const update = <K extends keyof OperationEvalInput>(k: K, v: OperationEvalInput[K]) =>
     setInput((p) => ({ ...p, [k]: v }));
@@ -47,8 +48,9 @@ export const EvaluationModule: React.FC = () => {
   const pEvapDisp = convertPressureFromBar(out.pEvapBar, unitSystem, pressureBasis, siPressureUnit);
   const pCondDisp = convertPressureFromBar(out.pCondBar, unitSystem, pressureBasis, siPressureUnit);
   const pDecimals = unitSystem === 'SI' && siPressureUnit === 'kPa' ? 0 : 2;
-  const tEvapDisp = convertTempFromC(out.tEvapSatC, unitSystem);
-  const tCondDisp = convertTempFromC(out.tCondSatC, unitSystem);
+  const tEvapDisp = Number.isFinite(out.tEvapSatC) ? convertTempFromC(out.tEvapSatC, unitSystem) : null;
+  const tHighRefC = out.isTranscritical ? out.tGasCoolerOutC : out.tCondSatC;
+  const tCondDisp = tHighRefC !== null && Number.isFinite(tHighRefC) ? convertTempFromC(tHighRefC, unitSystem) : null;
   const dTUnit = unitSystem === 'IP' ? '°R' : 'K';
 
   return (
@@ -108,45 +110,75 @@ export const EvaluationModule: React.FC = () => {
             detail={
               out.hasInsufficientData
                 ? 'Dados insuficientes para cálculo'
-                : `Carnot ${out.carnotRatioPct.toFixed(1)}% · Ideal ${out.idealCarnotCop.toFixed(2)}`
+                : out.carnotRatioPct !== null && out.idealCarnotCop !== null
+                  ? `Carnot ${out.carnotRatioPct.toFixed(1)}% · Ideal ${out.idealCarnotCop.toFixed(2)}`
+                  : 'Carnot N/A — regime transcrítico'
             }
           />
           <AdwMetricTile
-            label="Superaquecimento / Subresf."
-            value={`${convertDeltaTFromK(out.actualSuperheatK, unitSystem).value.toFixed(1)} ${dTUnit}`}
-            detail={`Subresfriamento ${convertDeltaTFromK(out.actualSubcoolK, unitSystem).value.toFixed(1)} ${dTUnit}`}
+            label={out.isTranscritical ? 'Superaquecimento / Gas Cooler' : 'Superaquecimento / Subresf.'}
+            value={
+              Number.isFinite(out.actualSuperheatK)
+                ? `${convertDeltaTFromK(out.actualSuperheatK, unitSystem).value.toFixed(1)} ${dTUnit}`
+                : 'N/D'
+            }
+            detail={
+              out.isTranscritical || out.actualSubcoolK === null
+                ? 'Subresfriamento: N/A (gas cooler)'
+                : `Subresfriamento ${convertDeltaTFromK(out.actualSubcoolK, unitSystem).value.toFixed(1)} ${dTUnit}`
+            }
           />
           <AdwMetricTile
             label="Eficiências Compressor"
-            value={out.hasInsufficientData ? 'N/D' : `${out.actualIsentropicEffPct.toFixed(0)}%`}
+            value={
+              out.isentropicEffPowerPct !== null
+                ? `${out.isentropicEffPowerPct.toFixed(1)}%`
+                : 'N/D'
+            }
             detail={
-              out.hasInsufficientData ? (
+              out.hasInsufficientData || out.isentropicEffPowerPct === null ? (
                 <span>
                   Requer Q₀, <Sym base="P" sub="elét" /> e <Sym base="V" sub="varrido" /> consistentes
                 </span>
               ) : (
                 <span>
-                  <Sym base="η" sub="vol" /> {out.actualVolumetricEffPct.toFixed(0)}% ·{' '}
-                  <Sym base="r" sub="p" /> {out.pressureRatio.toFixed(2)}
+                  <Sym base="η" sub="is,h" />{' '}
+                  {out.isentropicEffEnthalpyPct !== null
+                    ? `${out.isentropicEffEnthalpyPct.toFixed(1)}%`
+                    : 'N/D'}{' '}
+                  · <Sym base="η" sub="vol" />{' '}
+                  {out.actualVolumetricEffPct !== null
+                    ? `${out.actualVolumetricEffPct.toFixed(0)}%`
+                    : 'N/D'}{' '}
+                  · <Sym base="r" sub="p" /> {out.pressureRatio.toFixed(2)}
                 </span>
               )
             }
           />
           <AdwMetricTile
-            label="Desperdício Evitável"
+            label="Economia Preliminar"
             value={
-              out.hasInsufficientData
-                ? 'N/D'
-                : `R$ ${(out.annualSavingsPotentialCost / 1000).toFixed(1)}k`
+              out.annualSavingsPotentialCost !== null
+                ? `R$ ${(out.annualSavingsPotentialCost / 1000).toFixed(1)}k`
+                : 'N/D'
             }
-            unit={out.hasInsufficientData ? undefined : '/ano'}
+            unit={out.annualSavingsPotentialCost !== null ? '/ano' : undefined}
             detail={
-              out.hasInsufficientData
-                ? 'Sem estimativa financeira confiável'
-                : `${out.annualSavingsPotentialKWh.toFixed(0)} kWh/ano recuperáveis`
+              out.annualSavingsPotentialKWh !== null
+                ? `~${out.annualSavingsPotentialKWh.toFixed(0)} kWh/ano (est. ±35%–50%)`
+                : 'Sem estimativa financeira confiável'
             }
           />
         </div>
+
+        {out.efficiencyDivergencePct !== null && out.efficiencyDivergencePct > 12 && (
+          <AdwBanner tone="warning">
+            Divergência elevada entre métodos isentrópicos (|η_is,P − η_is,h| ={' '}
+            {out.efficiencyDivergencePct.toFixed(1)} pp). Verifique perda de calor na carcaça, precisão de Q₀ estimado ou calibração do sensor de descarga.
+          </AdwBanner>
+        )}
+
+        <AdwBanner tone="info">{out.savingsUncertaintyNote}</AdwBanner>
 
         <AdwPreferencesGroup title="Diagnóstico Operacional (Auditoria em Campo)">
           {out.findings.map((f) => {
@@ -193,11 +225,19 @@ export const EvaluationModule: React.FC = () => {
         <AdwPreferencesGroup title="Resumo Termodinâmico da Inspeção">
           <AdwInfoRow
             label="Pressão / Temp. Evaporação (Orvalho)"
-            value={`${pEvapDisp.value.toFixed(pDecimals)} ${pEvapDisp.unit} · ${tEvapDisp.value.toFixed(1)} ${tEvapDisp.unit}`}
+            value={
+              Number.isFinite(out.pEvapBar) && tEvapDisp
+                ? `${pEvapDisp.value.toFixed(pDecimals)} ${pEvapDisp.unit} · ${tEvapDisp.value.toFixed(1)} ${tEvapDisp.unit}`
+                : 'N/D'
+            }
           />
           <AdwInfoRow
-            label="Pressão / Temp. Condensação (Bolha)"
-            value={`${pCondDisp.value.toFixed(pDecimals)} ${pCondDisp.unit} · ${tCondDisp.value.toFixed(1)} ${tCondDisp.unit}`}
+            label={out.isTranscritical ? 'Pressão / Saída do Gas Cooler' : 'Pressão / Temp. Condensação (Bolha)'}
+            value={
+              Number.isFinite(out.pCondBar) && tCondDisp
+                ? `${pCondDisp.value.toFixed(pDecimals)} ${pCondDisp.unit} · ${tCondDisp.value.toFixed(1)} ${tCondDisp.unit}`
+                : 'N/D'
+            }
           />
           <AdwInfoRow
             label={
@@ -205,18 +245,63 @@ export const EvaluationModule: React.FC = () => {
                 Approach Evaporador (<Sym base="T" sub="câmara" /> − <Sym base="T" sub="orv,evap" />)
               </span>
             }
-            value={`${convertDeltaTFromK(out.evapApproachK, unitSystem).value.toFixed(1)} ${dTUnit}`}
+            value={
+              Number.isFinite(out.evapApproachK)
+                ? `${convertDeltaTFromK(out.evapApproachK, unitSystem).value.toFixed(1)} ${dTUnit}`
+                : 'N/D'
+            }
+          />
+          <AdwInfoRow
+            label={
+              out.isTranscritical ? (
+                <span>
+                  Approach Gas Cooler (<Sym base="T" sub="saída,gc" /> − <Sym base="T" sub="amb" />)
+                </span>
+              ) : (
+                <span>
+                  Approach Condensador (<Sym base="T" sub="bolha,cond" /> − <Sym base="T" sub="amb" />)
+                </span>
+              )
+            }
+            value={
+              Number.isFinite(out.condApproachK)
+                ? `${convertDeltaTFromK(out.condApproachK, unitSystem).value.toFixed(1)} ${dTUnit}`
+                : 'N/D'
+            }
           />
           <AdwInfoRow
             label={
               <span>
-                Approach Condensador (<Sym base="T" sub="bolha,cond" /> − <Sym base="T" sub="amb" />)
+                Eficiência Isentrópica por Potência (<Sym base="η" sub="is,P" />)
               </span>
             }
-            value={`${convertDeltaTFromK(out.condApproachK, unitSystem).value.toFixed(1)} ${dTUnit}`}
+            value={out.isentropicEffPowerPct !== null ? `${out.isentropicEffPowerPct.toFixed(1)}%` : 'N/D'}
           />
-          <AdwInfoRow label="Penalidade por Condensador Alto" value={`${out.condenserFoulingPenaltyKW.toFixed(2)} kW`} accent />
-          <AdwInfoRow label="Penalidade por Superaquecimento Extra" value={`${out.excessSuperheatPenaltyKW.toFixed(2)} kW`} />
+          <AdwInfoRow
+            label={
+              <span>
+                Eficiência Isentrópica por Entalpia (<Sym base="η" sub="is,h" />)
+              </span>
+            }
+            value={out.isentropicEffEnthalpyPct !== null ? `${out.isentropicEffEnthalpyPct.toFixed(1)}%` : 'N/D'}
+          />
+          <AdwInfoRow
+            label="Penalidade por Condensador Alto (Preliminar)"
+            value={
+              out.condenserFoulingPenaltyKW !== null
+                ? `${out.condenserFoulingPenaltyKW.toFixed(2)} kW`
+                : 'N/D'
+            }
+            accent
+          />
+          <AdwInfoRow
+            label="Penalidade por Superaquecimento Extra (Preliminar)"
+            value={
+              out.excessSuperheatPenaltyKW !== null
+                ? `${out.excessSuperheatPenaltyKW.toFixed(2)} kW`
+                : 'N/D'
+            }
+          />
         </AdwPreferencesGroup>
       </div>
     </div>

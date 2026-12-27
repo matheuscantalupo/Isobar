@@ -442,6 +442,15 @@ export function getAllFluidCompatibility(): FluidCompatibilityEntry[] {
   return Object.values(FLUID_COMPATIBILITY_TABLE);
 }
 
+function resolveWasmBaseUrl(): string {
+  const viteBase =
+    typeof import.meta !== 'undefined' &&
+    (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL;
+  const rawBase = typeof viteBase === 'string' && viteBase.length > 0 ? viteBase : '/';
+  const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  return new URL(`${normalizedBase}wasm/`, window.location.origin).href;
+}
+
 export async function initCoolProp(): Promise<CoolPropRuntimeStatus> {
   if (cpStatus.ready && cpInstance) return cpStatus;
   if (cpLoadPromise) return cpLoadPromise;
@@ -465,9 +474,12 @@ export async function initCoolProp(): Promise<CoolPropRuntimeStatus> {
           locateFile: (file: string) => pathMod.join(wasmDir, file),
         };
       } else {
-        const resp = await fetch('/wasm/coolprop.js');
+        const wasmBaseUrl = resolveWasmBaseUrl();
+        const scriptUrl = new URL('coolprop.js', wasmBaseUrl).href;
+        const wasmUrl = new URL('coolprop.wasm', wasmBaseUrl).href;
+        const resp = await fetch(scriptUrl);
         if (!resp.ok) {
-          throw new Error(`HTTP ${resp.status} ao carregar /wasm/coolprop.js`);
+          throw new Error(`HTTP ${resp.status} ao carregar ${scriptUrl}`);
         }
         const scriptText = await resp.text();
         const blobUrl = URL.createObjectURL(new Blob([scriptText], { type: 'text/javascript' }));
@@ -480,10 +492,7 @@ export async function initCoolProp(): Promise<CoolPropRuntimeStatus> {
           URL.revokeObjectURL(blobUrl);
         }
         locateOpts = {
-          locateFile: (file: string) =>
-            file.endsWith('.wasm')
-              ? new URL('/wasm/coolprop.wasm', window.location.origin).href
-              : file,
+          locateFile: (file: string) => (file.endsWith('.wasm') ? wasmUrl : file),
         };
       }
 
@@ -504,6 +513,7 @@ export async function initCoolProp(): Promise<CoolPropRuntimeStatus> {
       return cpStatus;
     } catch (err) {
       cpInstance = null;
+      cpLoadPromise = null;
       cpStatus = {
         ready: false,
         loading: false,
@@ -1154,14 +1164,26 @@ export function cpHumidAirFromTW(
   dryBulbC: number,
   humidityRatioGKg: number,
   pressureKPa: number
-): CoolPropHumidAirResult | null {
+): (CoolPropHumidAirResult & { isSupersaturated?: boolean; wSatGKg?: number }) | null {
   if (!cpInstance) return null;
   try {
     const T_K = dryBulbC + 273.15;
     const P_Pa = pressureKPa * 1000;
-    const W = Math.max(0.00005, humidityRatioGKg / 1000);
+    const W = humidityRatioGKg / 1000;
+    if (!Number.isFinite(W) || W <= 0) return null;
     const R = cpInstance.HAPropsSI('R', 'T', T_K, 'P', P_Pa, 'W', W);
     if (!Number.isFinite(R)) return null;
+    if (R > 1.0005) {
+      const sat = cpHumidAirFromTRH(dryBulbC, 100, pressureKPa);
+      if (!sat) return null;
+      return {
+        ...sat,
+        relativeHumidityPct: R * 100,
+        humidityRatioGKg,
+        isSupersaturated: true,
+        wSatGKg: sat.humidityRatioGKg,
+      };
+    }
     return cpHumidAirFromTRH(dryBulbC, Math.min(100, Math.max(0.5, R * 100)), pressureKPa);
   } catch {
     return null;

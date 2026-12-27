@@ -13,6 +13,7 @@ import { useEngineering } from '../context/EngineeringContext';
 import { convertPowerFromKW, convertTempFromC, convertVolFlowFromM3H, downloadCsvFile } from '../thermo/units';
 import { Sym } from './MathText';
 import {
+  AdwBanner,
   AdwComboRow,
   AdwMetricTile,
   AdwPreferencesGroup,
@@ -42,6 +43,7 @@ export const SystemAnalysisModule: React.FC = () => {
     etaMechElec: 0.9,
     tEvapC: -10,
     tCondC: 40,
+    pGasCoolerBar: 95,
     superheatK: 6,
     subcoolK: 3,
   });
@@ -54,6 +56,7 @@ export const SystemAnalysisModule: React.FC = () => {
     minCondTempC: 22,
     condenserApproachK: 10,
     fixedHeadCondC: 44,
+    pGasCoolerBar: 95,
     etaIsentropic: 0.72,
     inverterVfd: true,
     electricityCostPerKWh: 0.85,
@@ -69,10 +72,12 @@ export const SystemAnalysisModule: React.FC = () => {
 
   const compOut = useMemo(
     () => (subTab === 'compressor' ? solveCompressorPoint(deferredCompInput) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
     [subTab, deferredCompInput, coolpropTick]
   );
   const seasOut = useMemo(
     () => (subTab === 'seasonal' ? solveSeasonalAnalysis(deferredSeasInput) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
     [subTab, deferredSeasInput, coolpropTick]
   );
 
@@ -230,6 +235,18 @@ export const SystemAnalysisModule: React.FC = () => {
                 value={compInput.tCondC}
                 onChange={(v) => setCompInput((p) => ({ ...p, tCondC: v }))}
               />
+              {compInput.refrigerantId === 'R744' && (
+                <AdwSpinRow
+                  id="cmp-pgc"
+                  label="Pressão Gas Cooler (CO₂)"
+                  unit="bar"
+                  step={1}
+                  min={78}
+                  max={135}
+                  value={compInput.pGasCoolerBar ?? 95}
+                  onChange={(v) => setCompInput((p) => ({ ...p, pGasCoolerBar: v }))}
+                />
+              )}
             </AdwPreferencesGroup>
           </aside>
 
@@ -541,6 +558,18 @@ export const SystemAnalysisModule: React.FC = () => {
                   value={seasInput.minCondTempC}
                   onChange={(v) => setSeasInput((p) => ({ ...p, minCondTempC: v }))}
                 />
+                {seasInput.refrigerantId === 'R744' && (
+                  <AdwSpinRow
+                    id="sea-pgc"
+                    label="Pressão Gas Cooler (CO₂)"
+                    unit="bar"
+                    step={1}
+                    min={78}
+                    max={135}
+                    value={seasInput.pGasCoolerBar ?? 95}
+                    onChange={(v) => setSeasInput((p) => ({ ...p, pGasCoolerBar: v }))}
+                  />
+                )}
                 <AdwSpinRow
                   id="sea-cost"
                   label="Tarifa Energia"
@@ -566,6 +595,9 @@ export const SystemAnalysisModule: React.FC = () => {
             </aside>
 
             <div className="min-w-0 flex-1 space-y-4">
+              <AdwBanner tone="info">
+                <strong>Estimativa sazonal por método de bins sintéticos:</strong> os perfis horários de temperatura ambiente representam distribuições típicas ilustrativas (não séries TMY medidas de estação meteorológica).
+              </AdwBanner>
               <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                 <AdwMetricTile
                   highlight

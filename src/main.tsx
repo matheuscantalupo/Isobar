@@ -10,5 +10,8 @@ import 'katex/dist/katex.min.css';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { registerIsobarServiceWorker } from './pwa/register';
+
+registerIsobarServiceWorker();
 
 createRoot(document.getElementById('root')!).render(<App />);

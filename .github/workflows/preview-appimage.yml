@@ -1,0 +1,107 @@
+name: Preview AppImage (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      prune_old_previews:
+        description: 'Remover releases/tags preview-* anteriores após publicar esta'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-preview:
+    name: Build & Publish Draft Prerelease AppImage
+    permissions:
+      contents: write
+    # Fixado em ubuntu-22.04 para garantir GLIBC <= 2.34; migrar para container isolado
+    # equivalente antes da descontinuação prevista dos runners ubuntu-22.04.
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.x'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Security audit (full & production)
+        run: |
+          npm audit --audit-level=high
+          npm audit --omit=dev --audit-level=high
+
+      - name: Typecheck, lint & automated tests
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+
+      - name: Build desktop & web bundles
+        run: |
+          npm run build:desktop
+          npm run build:web
+
+      - name: Run Playwright E2E suite (no artifacts uploaded)
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc libc6-dev squashfs-tools desktop-file-utils binutils
+
+      - name: Build AppImage, verify extraction, and package reproducible source ZIP
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          bash appimage/build-appimage.sh
+          file ".appimage-out/Isobar-${VERSION}-x86_64.AppImage"
+          TMP_EXT=$(mktemp -d)
+          (cd "$TMP_EXT" && "${{ github.workspace }}/.appimage-out/Isobar-${VERSION}-x86_64.AppImage" --appimage-extract >/dev/null)
+          test -x "$TMP_EXT/squashfs-root/AppRun"
+          test -f "$TMP_EXT/squashfs-root/isobar.desktop"
+          test -f "$TMP_EXT/squashfs-root/isobar.png"
+          test -x "$TMP_EXT/squashfs-root/usr/bin/isobar-server"
+          test -x "$TMP_EXT/squashfs-root/usr/bin/isobar-webview"
+          test -d "$TMP_EXT/squashfs-root/usr/share/doc/isobar/licenses"
+          test -f "$TMP_EXT/squashfs-root/usr/share/isobar/dist/wasm/coolprop.wasm"
+          test -f "$TMP_EXT/squashfs-root/usr/share/isobar/dist/fonts/DejaVuSans.ttf"
+          rm -rf "$TMP_EXT"
+          npm run package:source
+          (cd .appimage-out && sha256sum "Isobar-${VERSION}-x86_64.AppImage" "Isobar-${VERSION}-source.zip" > "Isobar-${VERSION}-SHA256SUMS.txt")
+
+      - name: Create draft prerelease via gh CLI (no upload-artifact)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRUNE: ${{ inputs.prune_old_previews }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TAG="preview-${SHORT_SHA}"
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" \
+            --draft \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Isobar ${VERSION} Preview (${SHORT_SHA})" \
+            --notes "Build de prévia gerado manualmente em Ubuntu 22.04 (GLIBC<=2.34). Não é uma Release oficial." \
+            ".appimage-out/Isobar-${VERSION}-x86_64.AppImage" \
+            ".appimage-out/Isobar-${VERSION}-source.zip" \
+            ".appimage-out/Isobar-${VERSION}-SHA256SUMS.txt"
+
+          if [ "$PRUNE" = "true" ]; then
+            for old in $(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep '^preview-' || true); do
+              if [ "$old" != "$TAG" ]; then
+                gh release delete "$old" --yes --cleanup-tag || true
+              fi
+            done
+          fi

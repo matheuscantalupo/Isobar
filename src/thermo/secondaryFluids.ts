@@ -23,7 +23,7 @@ export const SECONDARY_FLUIDS: Record<SecondaryFluidId, SecondaryFluidSpec> = {
     defaultConcPct: 0,
     minTempC: 0.1,
     maxTempC: 90,
-    modelReference: 'Polinômios termofísicos para água saturada líquida (0,1 a 90 °C · ASHRAE Fundamentals)',
+    modelReference: 'Polinômios paramétricos aproximados para água líquida (0,1 a 90 °C; inspirados em ASHRAE Fundamentals, não EOS Helmholtz)',
     description: 'Fluido secundário ideal para chillers e fancoils acima de +4 °C.',
   },
   eg: {
@@ -35,7 +35,7 @@ export const SECONDARY_FLUIDS: Record<SecondaryFluidId, SecondaryFluidSpec> = {
     defaultConcPct: 35,
     minTempC: -35,
     maxTempC: 40,
-    modelReference: 'Correlação polinomial inspirada em Melinder (2007/2010) e ASHRAE Fundamentals (10%–60% massa; -35 a +40 °C)',
+    modelReference: 'Correlação polinomial paramétrica aproximada inspirada em Melinder (2007/2010) e ASHRAE (10%–60% massa; -35 a +40 °C)',
     description: 'Menor viscosidade e maior condutividade para sistemas industriais sem contato alimentar.',
   },
   pg: {
@@ -47,7 +47,7 @@ export const SECONDARY_FLUIDS: Record<SecondaryFluidId, SecondaryFluidSpec> = {
     defaultConcPct: 35,
     minTempC: -30,
     maxTempC: 40,
-    modelReference: 'Correlação polinomial inspirada em Melinder (2007/2010) e ASHRAE Fundamentals (10%–60% massa; -30 a +40 °C)',
+    modelReference: 'Correlação polinomial paramétrica aproximada inspirada em Melinder (2007/2010) e ASHRAE (10%–60% massa; -30 a +40 °C)',
     description: 'Fluido atóxico aprovado para processos alimentícios, bebidas e laticínios.',
   },
   nacl: {
@@ -59,7 +59,7 @@ export const SECONDARY_FLUIDS: Record<SecondaryFluidId, SecondaryFluidSpec> = {
     defaultConcPct: 18,
     minTempC: -20,
     maxTempC: 30,
-    modelReference: 'Correlação polinomial para salmoura NaCl aquosa (5%–23% massa; -20 a +30 °C · Melinder / ASHRAE)',
+    modelReference: 'Correlação polinomial paramétrica aproximada para salmoura NaCl aquosa (5%–23% massa; -20 a +30 °C · inspirada em Melinder / ASHRAE)',
     description: 'Baixa viscosidade até -21 °C (ponto eutético a 23,3%); requer proteção anticorrosiva.',
   },
   cacl2: {
@@ -71,7 +71,7 @@ export const SECONDARY_FLUIDS: Record<SecondaryFluidId, SecondaryFluidSpec> = {
     defaultConcPct: 26,
     minTempC: -35,
     maxTempC: 30,
-    modelReference: 'Correlação polinomial para salmoura CaCl₂ aquosa (10%–30% massa; -35 a +30 °C · Melinder / ASHRAE)',
+    modelReference: 'Correlação polinomial paramétrica aproximada para salmoura CaCl₂ aquosa (10%–30% massa; -35 a +30 °C · inspirada em Melinder / ASHRAE)',
     description: 'Salmoura clássica para baixas temperaturas industriais até -35 °C.',
   },
 };
@@ -87,9 +87,12 @@ export interface SecondaryFluidInput {
 }
 
 export interface SecondaryFluidProperties {
+  valid: boolean;
   freezingPointC: number;
   isFrozen: boolean;
   outOfRange: boolean;
+  effectiveConcentrationPct: number;
+  effectiveTemperatureC: number;
   rangeWarnings: string[];
   modelReference: string;
   isApproximate: boolean;
@@ -99,11 +102,11 @@ export interface SecondaryFluidProperties {
   kinematicViscosityMm2S: number; // cSt
   thermalConductivityWMK: number;
   prandtl: number;
-  velocityMS: number;
-  reynolds: number;
-  regime: 'Laminar' | 'Transição' | 'Turbulento';
-  pressureDropKPaPerM: number;
-  heatCapacityRateKWK: number; // m_dot * cp
+  velocityMS: number | null;
+  reynolds: number | null;
+  regime: 'Laminar' | 'Transição' | 'Turbulento' | 'Indefinido';
+  pressureDropKPaPerM: number | null;
+  heatCapacityRateKWK: number | null; // m_dot * cp
 }
 
 export interface SecondaryFluidCurvePoint {
@@ -145,16 +148,27 @@ export function computeSecondaryFluidProperties(
   input: SecondaryFluidInput
 ): SecondaryFluidProperties {
   const spec = SECONDARY_FLUIDS[input.fluidId];
+  if (!spec) {
+    throw new RangeError(`Fluido secundário desconhecido: ${input.fluidId}`);
+  }
+  if (!Number.isFinite(input.temperatureC)) {
+    throw new RangeError('Temperatura de operação inválida (não finita).');
+  }
+  if (!Number.isFinite(input.concentrationPct)) {
+    throw new RangeError('Concentração inválida (não finita).');
+  }
   const rangeWarnings: string[] = [];
   let outOfRange = false;
+  let valid = true;
 
   if (
     input.fluidId !== 'water' &&
     (input.concentrationPct < spec.minConcPct || input.concentrationPct > spec.maxConcPct)
   ) {
     outOfRange = true;
+    valid = false;
     rangeWarnings.push(
-      `Concentração informada (${input.concentrationPct.toFixed(1)}%) fora da faixa validada (${spec.minConcPct}%–${spec.maxConcPct}%); aplicada limitação de fronteira.`
+      `Concentração informada (${input.concentrationPct.toFixed(1)}%) fora da faixa validada (${spec.minConcPct}%–${spec.maxConcPct}%); cálculo polinomial avaliado na fronteira.`
     );
   }
 
@@ -167,8 +181,9 @@ export function computeSecondaryFluidProperties(
 
   if (T < spec.minTempC || T > spec.maxTempC) {
     outOfRange = true;
+    valid = false;
     rangeWarnings.push(
-      `Temperatura de operação (${T.toFixed(1)} °C) fora do domínio correlacionado (${spec.minTempC} a +${spec.maxTempC} °C); resultado extrapolado.`
+      `Temperatura de operação (${T.toFixed(1)} °C) fora do domínio correlacionado (${spec.minTempC} a +${spec.maxTempC} °C); resultado fora da faixa validada.`
     );
   }
 
@@ -182,6 +197,9 @@ export function computeSecondaryFluidProperties(
   }
 
   const tEff = Math.max(freezingPointC + 0.5, T);
+  if (tEff !== T && !isFrozen) {
+    rangeWarnings.push(`Temperatura efetiva ajustada para ${tEff.toFixed(1)} °C para evitar singularidade próxima ao congelamento.`);
+  }
 
   // Base water correlations (0..90 °C)
   const rhoW = 1000 - 0.0045 * Math.pow(tEff - 4, 2);
@@ -216,42 +234,82 @@ export function computeSecondaryFluidProperties(
     thermalConductivityWMK = kW * (1 - 0.28 * w);
   }
 
-  densityKgM3 = Math.max(920, densityKgM3);
-  cpKJKgK = Math.max(2.0, cpKJKgK);
-  viscosityMPaS = Math.max(0.3, viscosityMPaS);
-  thermalConductivityWMK = Math.max(0.25, thermalConductivityWMK);
-
-  const muPaS = viscosityMPaS * 1e-3;
-  const kinematicViscosityMm2S = (muPaS / densityKgM3) * 1e6;
-  const prandtl = (cpKJKgK * 1000 * muPaS) / thermalConductivityWMK;
-
-  const dM = Math.max(0.006, input.pipeIdMm / 1000);
-  const area = Math.PI * (dM / 2) ** 2;
-  const volFlowM3S = Math.max(0.00001, input.flowRateM3H / 3600);
-  const velocityMS = volFlowM3S / area;
-  const reynolds = (densityKgM3 * velocityMS * dM) / muPaS;
-
-  const regime: SecondaryFluidProperties['regime'] =
-    reynolds < 2300 ? 'Laminar' : reynolds < 4000 ? 'Transição' : 'Turbulento';
-
-  let f = 0.025;
-  if (reynolds < 2300) {
-    f = 64 / Math.max(10, reynolds);
+  if (
+    !Number.isFinite(densityKgM3) ||
+    !Number.isFinite(cpKJKgK) ||
+    !Number.isFinite(viscosityMPaS) ||
+    !Number.isFinite(thermalConductivityWMK) ||
+    densityKgM3 <= 0 ||
+    cpKJKgK <= 0 ||
+    viscosityMPaS <= 0 ||
+    thermalConductivityWMK <= 0
+  ) {
+    valid = false;
+    outOfRange = true;
+    rangeWarnings.push('Polinômio extrapolado produziu propriedade termofísica não positiva ou não finita.');
   } else {
-    const relRough = 0.000015 / dM;
-    const term = Math.pow(relRough / 3.7, 1.11) + 6.9 / reynolds;
-    f = Math.pow(-1.8 * Math.log10(term), -2);
+    if (densityKgM3 < 920 || cpKJKgK < 2.0 || viscosityMPaS < 0.3 || thermalConductivityWMK < 0.25) {
+      valid = false;
+      outOfRange = true;
+      rangeWarnings.push('Propriedade termofísica calculada abaixo da faixa física esperada para solução aquosa.');
+    }
   }
 
-  const dpPaPerM = f * (1 / dM) * 0.5 * densityKgM3 * velocityMS * velocityMS;
-  const pressureDropKPaPerM = dpPaPerM / 1000;
-  const massFlowKgS = volFlowM3S * densityKgM3;
-  const heatCapacityRateKWK = massFlowKgS * cpKJKgK;
+  const safeRho = Math.max(1, densityKgM3);
+  const safeMu = Math.max(1e-6, viscosityMPaS);
+  const safeK = Math.max(1e-6, thermalConductivityWMK);
+  const muPaS = safeMu * 1e-3;
+  const kinematicViscosityMm2S = (muPaS / safeRho) * 1e6;
+  const prandtl = (cpKJKgK * 1000 * muPaS) / safeK;
+
+  let velocityMS: number | null = null;
+  let reynolds: number | null = null;
+  let regime: SecondaryFluidProperties['regime'] = 'Indefinido';
+  let pressureDropKPaPerM: number | null = null;
+  let heatCapacityRateKWK: number | null = null;
+
+  if (!Number.isFinite(input.pipeIdMm) || input.pipeIdMm <= 0) {
+    valid = false;
+    rangeWarnings.push('Diâmetro interno da tubulação inválido (deve ser > 0 mm).');
+  } else if (!Number.isFinite(input.flowRateM3H) || input.flowRateM3H <= 0) {
+    valid = false;
+    rangeWarnings.push('Vazão volumétrica inválida (deve ser > 0 m³/h).');
+  } else if (isFrozen) {
+    valid = false;
+    rangeWarnings.push(
+      `Fluido abaixo do ponto de congelamento estimado (${freezingPointC.toFixed(1)} °C): propriedades líquidas e perda de carga não válidas.`
+    );
+  } else if (densityKgM3 > 0 && viscosityMPaS > 0 && cpKJKgK > 0) {
+    const dM = input.pipeIdMm / 1000;
+    const area = Math.PI * (dM / 2) ** 2;
+    const volFlowM3S = input.flowRateM3H / 3600;
+    velocityMS = volFlowM3S / area;
+    reynolds = (densityKgM3 * velocityMS * dM) / muPaS;
+
+    regime = reynolds < 2300 ? 'Laminar' : reynolds < 4000 ? 'Transição' : 'Turbulento';
+
+    let f: number;
+    if (reynolds < 2300) {
+      f = 64 / reynolds;
+    } else {
+      const relRough = 0.000015 / dM;
+      const term = Math.pow(relRough / 3.7, 1.11) + 6.9 / reynolds;
+      f = Math.pow(-1.8 * Math.log10(term), -2);
+    }
+
+    const dpPaPerM = f * (1 / dM) * 0.5 * densityKgM3 * velocityMS * velocityMS;
+    pressureDropKPaPerM = dpPaPerM / 1000;
+    const massFlowKgS = volFlowM3S * densityKgM3;
+    heatCapacityRateKWK = massFlowKgS * cpKJKgK;
+  }
 
   return {
+    valid,
     freezingPointC,
     isFrozen,
     outOfRange,
+    effectiveConcentrationPct: conc,
+    effectiveTemperatureC: tEff,
     rangeWarnings,
     modelReference: spec.modelReference,
     isApproximate: true, // Parametric engineering polynomials (not full Helmholtz EOS for aqueous mixtures)

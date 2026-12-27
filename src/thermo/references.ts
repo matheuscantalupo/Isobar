@@ -86,7 +86,8 @@ export const MODULE_FUNDAMENTALS: Record<ModuleTab, ModuleReferenceDoc> = {
     ],
     validityLimits: [
       'Ciclos subcríticos requerem T_{cond} < T_{crit} − 1,5 K e T_{evap} < T_{cond} − 2 K.',
-      'Ciclo transcrítico específico para CO_{2} (R744) com P_{gas cooler} > P_{crit} (73,77 bar).',
+      'Ciclo transcrítico específico para CO_{2} (R744) com P_{gas cooler} > P_{crit} (73,77 bar); COP e eficiência de Carnot retornam N/A sem definição explícita dos reservatórios externos.',
+      'Quando há ganho térmico ou ΔP na linha de sucção, o estado 1e (saída do evaporador/separador) é explicitado separadamente do estado 1 (entrada do compressor): Q_{0} = ṁ(h_{1e} − h_{4}) e Q_{suc} = ṁ(h_{1} − h_{1e}).',
       'Viscosidade e condutividade térmica de R1233zd(E) marcadas como aproximadas quando usadas.',
     ],
     references: [
@@ -100,6 +101,12 @@ export const MODULE_FUNDAMENTALS: Record<ModuleTab, ModuleReferenceDoc> = {
         authorOrOrg: 'ASHRAE',
         work: 'ASHRAE Handbook — Refrigeration / Fundamentals (Refrigeration Cycles)',
         details: 'Ciclos de compressão a vapor de 1/2 estágios, cascata, subresfriador e CO_{2} transcrítico.',
+        status: 'validado',
+      },
+      {
+        authorOrOrg: 'Stoecker, W. F. & Jabardo, J. M. S. (2018)',
+        work: 'Refrigeração industrial',
+        details: '3ª ed. São Paulo: Blucher. ISBN 9788521212645. Caps. 2, 3, 7, 9 e 11 — estudo conceitual de ciclos em múltiplos estágios, vaso flash, economizer, cascata e evaporador inundado (https://www.blucher.com.br/refrigeracao-industrial_9788521212645).',
         status: 'validado',
       },
       {
@@ -297,7 +304,8 @@ export const MODULE_FUNDAMENTALS: Record<ModuleTab, ModuleReferenceDoc> = {
     ],
     validityLimits: [
       'Faixa recomendada: -40 a +70 °C de bulbo seco, UR entre 0,5% e 100%, altitude de -500 a 5000 m.',
-      'Região de supersaturação em mistura fria é projetada sobre a curva de saturação com aviso de condensação/névoa.',
+      'Região de supersaturação em mistura fria preserva W total sem descarte silencioso e resolve equilíbrio na curva de saturação com condensado explícito; SHR = N/A na mistura adiabática.',
+      'Na serpentina úmida, Q_{total} reflete o lado do ar ṁ_{a}(h_{1} − h_{2}) e o resíduo reporta explicitamente a parcela entálpica do condensado drenado ṁ_{cond}·h_{f}(T_{cond}).',
     ],
     references: [
       {
@@ -368,6 +376,12 @@ export const MODULE_FUNDAMENTALS: Record<ModuleTab, ModuleReferenceDoc> = {
         status: 'validado',
       },
       {
+        authorOrOrg: 'Stoecker, W. F. & Jabardo, J. M. S. (2018)',
+        work: 'Refrigeração industrial',
+        details: '3ª ed. São Paulo: Blucher. ISBN 9788521212645. Cap. 11 — referência conceitual para sistemas inundados e linhas de refrigerante.',
+        status: 'validado',
+      },
+      {
         authorOrOrg: 'Constantes empíricas v_{min} ∝ 1/√ρ do algoritmo de riser',
         work: 'Escalonamento simplificado para triagem preliminar de arraste',
         details: 'Pendente de validação por tipo específico de óleo (POE, mineral, PAG) e fração de circulação.',
@@ -428,6 +442,12 @@ export const MODULE_FUNDAMENTALS: Record<ModuleTab, ModuleReferenceDoc> = {
         details: 'Relações ε-NTU contracorrente e escoamento cruzado.',
         status: 'validado',
       },
+      {
+        authorOrOrg: 'Stoecker, W. F. & Jabardo, J. M. S. (2018)',
+        work: 'Refrigeração industrial',
+        details: '3ª ed. São Paulo: Blucher. ISBN 9788521212645. Caps. 7 e 9 — evaporadores e condensadores em refrigeração industrial.',
+        status: 'validado',
+      },
     ],
   },
 
@@ -471,9 +491,15 @@ export const MODULE_FUNDAMENTALS: Record<ModuleTab, ModuleReferenceDoc> = {
         status: 'validado',
       },
       {
-        authorOrOrg: 'ASHRAE / EN 378',
-        work: 'Critério de enchimento máximo (80%) de reservatórios de líquido',
-        details: 'Segurança contra expansão térmica hidrostática no pump-down.',
+        authorOrOrg: 'Stoecker, W. F. & Jabardo, J. M. S. (2018)',
+        work: 'Refrigeração industrial',
+        details: '3ª ed. São Paulo: Blucher. ISBN 9788521212645. Cap. 10 — dispositivos de expansão e linhas de líquido (https://www.blucher.com.br/refrigeracao-industrial_9788521212645).',
+        status: 'validado',
+      },
+      {
+        authorOrOrg: 'ASHRAE / EN 378 / PED',
+        work: 'Referência preliminar de enchimento volumétrico (80%) de reservatórios de líquido',
+        details: 'Fração de referência na temperatura máxima de armazenamento líquido; não substitui normas locais ou dimensionamento de alívio.',
         status: 'validado',
       },
       {

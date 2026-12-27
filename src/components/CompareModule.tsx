@@ -12,7 +12,8 @@ import {
   Upload,
 } from 'lucide-react';
 import { SavedCycleScenario, useEngineering } from '../context/EngineeringContext';
-import { CycleInput, solveCycle } from '../thermo/cycles';
+import { CycleInput, SUBCRITICAL_MARGIN_K, solveCycle } from '../thermo/cycles';
+import { REFRIGERANTS } from '../thermo/refrigerants';
 import {
   convertMassFlowFromKgH,
   convertPowerFromKW,
@@ -150,6 +151,7 @@ export const CompareModule: React.FC = () => {
         scenario: sc,
         result: solveCycle({ ...sc.config, includeDiagramPath: false }),
       })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
     [selectedScenarios, coolpropTick]
   );
 
@@ -168,7 +170,11 @@ export const CompareModule: React.FC = () => {
       refrigerantId: newRef,
       tEvapC: newTevap,
       tCondC: newTcond,
-      architecture: newRef === 'R744' && newTcond >= 29 ? 'transcritical' : 'single',
+      architecture:
+        newRef === 'R744' &&
+        newTcond >= REFRIGERANTS.R744.Tc - 273.15 - SUBCRITICAL_MARGIN_K
+          ? 'transcritical'
+          : 'single',
     });
     setNewName('');
     setStatusMsg(`Cenário "${label}" salvo em disco (${persistence.paths?.scenariosFile ?? 'XDG'}).`);
@@ -640,7 +646,9 @@ export const CompareModule: React.FC = () => {
                         </td>
                         {solvedList.map(({ scenario, result }) => (
                           <td key={scenario.id} className="px-3.5 py-2 font-mono tabular-nums">
-                            {result.carnotEfficiencyPct.toFixed(1)}%
+                            {result.carnotEfficiencyPct !== null
+                              ? `${result.carnotEfficiencyPct.toFixed(1)}%`
+                              : 'N/A — transcrítico'}
                           </td>
                         ))}
                       </tr>

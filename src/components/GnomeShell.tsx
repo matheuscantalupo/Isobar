@@ -19,11 +19,15 @@ import {
   SlidersHorizontal,
   Snowflake,
   Thermometer,
+  WifiOff,
   Wind,
   X,
 } from 'lucide-react';
 import { ModuleTab, useEngineering } from '../context/EngineeringContext';
 import { getPressureUnitLabel } from '../thermo/units';
+import { ISOBAR_RELEASES_LATEST_URL, ISOBAR_VERSION } from '../version';
+import { AppImageBuildInfo, createPlatformAdapter, detectAppTarget } from '../platform';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { AdwBanner, AdwViewSwitcher } from './AdwWidgets';
 import { DonateDialog } from './DonateDialog';
 import { ReferencesDialog } from './ReferencesDialog';
@@ -98,10 +102,17 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
     setPressureBasis,
     setEnthalpyDatum,
     persistence,
+    requestPersistentStorage,
     dismissPersistenceError,
     dismissMigratedNotice,
     coolpropStatus,
   } = useEngineering();
+
+  const pwa = usePWAInstall();
+  const isWebTarget = detectAppTarget() === 'web' || persistence.mode === 'indexeddb';
+  const baseUrl =
+    (import.meta as { env?: Record<string, string | undefined> }).env?.BASE_URL ?? '/';
+  const iconSrc = `${baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`}icon.svg`;
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopSidebarVisible, setDesktopSidebarVisible] = useState(true);
@@ -112,20 +123,22 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [refsOpen, setRefsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const [devArtifactsAvailable, setDevArtifactsAvailable] = useState(false);
+  const [iosGuideOpen, setIosGuideOpen] = useState(false);
+  const [distInfo, setDistInfo] = useState<AppImageBuildInfo | null>(null);
 
   useEffect(() => {
     if (!aboutOpen) return;
     let active = true;
-    fetch('/api/appimage/info', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { status?: { built?: boolean } } | null) => {
-        if (active && data?.status?.built) {
-          setDevArtifactsAvailable(true);
-        }
+    const adapter = createPlatformAdapter<Record<string, unknown>, { id: string }>((r) =>
+      r && typeof r === 'object' ? (r as Record<string, unknown>) : {}
+    );
+    void adapter
+      .getDistributionInfo()
+      .then((info) => {
+        if (active) setDistInfo(info);
       })
       .catch(() => {
-        /* Standalone offline AppImage does not expose dev build routes */
+        if (active) setDistInfo(null);
       });
     return () => {
       active = false;
@@ -200,7 +213,8 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
 
   return (
     <div
-      className="flex min-h-screen"
+      data-testid="app-shell"
+      className="flex min-h-screen lg:h-[100dvh] lg:min-h-0 lg:overflow-hidden"
       style={{ backgroundColor: 'var(--adw-window-bg)', color: 'var(--adw-fg)' }}
     >
       {mobileOpen && (
@@ -214,7 +228,8 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
       {/* GNOME 51 AdwNavigationSplitView Sidebar */}
       <aside
         aria-label="Navegação de módulos"
-        className={`fixed inset-y-0 left-0 z-50 flex w-[256px] shrink-0 flex-col transition-all duration-150 lg:static ${
+        data-testid="sidebar-aside"
+        className={`fixed inset-y-0 left-0 z-50 flex h-[100dvh] min-h-0 w-[256px] shrink-0 flex-col transition-all duration-150 lg:static lg:z-auto lg:h-full ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         } ${desktopSidebarVisible ? 'lg:translate-x-0' : 'lg:hidden'}`}
         style={{
@@ -223,22 +238,16 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
         }}
       >
         <div
-          className="flex h-12 items-center justify-between px-3.5"
+          data-testid="sidebar-header"
+          className="flex h-12 shrink-0 items-center justify-between px-3.5"
           style={{ borderBottom: '1px solid var(--adw-hairline)' }}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <span
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
-              style={{ backgroundColor: 'var(--adw-accent)', color: '#ffffff' }}
-              aria-hidden="true"
-            >
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <path d="M4 18 C7 8, 17 8, 20 18" strokeLinecap="round" />
-                <path d="M6 14 L18 14" strokeLinecap="round" />
-                <circle cx="9" cy="14" r="1.4" fill="currentColor" stroke="none" />
-                <circle cx="15" cy="14" r="1.4" fill="currentColor" stroke="none" />
-              </svg>
-            </span>
+            <img
+              src={iconSrc}
+              alt="Isobar"
+              className="h-7 w-7 shrink-0 rounded-lg"
+            />
             <span className="truncate text-[14px] font-bold tracking-tight" style={{ color: 'var(--adw-fg)' }}>
               Isobar
             </span>
@@ -321,6 +330,39 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
                     <Keyboard className="h-4 w-4 opacity-75" aria-hidden="true" />
                     <span>Atalhos de Teclado</span>
                   </button>
+                  {!pwa.isInstalled && (pwa.isInstallable || pwa.isIOS) && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        if (pwa.isInstallable) {
+                          void pwa.install();
+                        } else {
+                          setIosGuideOpen(true);
+                        }
+                      }}
+                      className="adw-menu-item flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium"
+                      style={{ color: 'var(--adw-accent-text)' }}
+                    >
+                      <Download className="h-4 w-4 opacity-90" aria-hidden="true" />
+                      <span>Instalar Isobar Web</span>
+                    </button>
+                  )}
+                  {isWebTarget && (
+                    <a
+                      href={ISOBAR_RELEASES_LATEST_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className="adw-menu-item flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium no-underline"
+                      style={{ color: 'var(--adw-fg)' }}
+                    >
+                      <Download className="h-4 w-4 opacity-75" aria-hidden="true" />
+                      <span>Baixar Isobar para Linux</span>
+                    </a>
+                  )}
                   <div className="my-1" style={{ borderTop: '1px solid var(--adw-hairline)' }} />
                   <button
                     type="button"
@@ -351,6 +393,7 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
                   <div className="my-1" style={{ borderTop: '1px solid var(--adw-hairline)' }} />
                   <div className="px-2.5 py-1 text-[11px]" style={{ color: 'var(--adw-fg-muted)' }}>
                     Tema segue automaticamente o sistema
+                    {pwa.offlineReady && ' · Offline pronto'}
                   </div>
                 </div>
               </>
@@ -358,7 +401,10 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
           </div>
         </div>
 
-        <nav className="flex-1 space-y-4 overflow-y-auto px-2.5 py-3">
+        <nav
+          data-testid="sidebar-nav"
+          className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain px-2.5 py-3"
+        >
           {NAV_GROUPS.map((group) => (
             <div key={group.title}>
               <div
@@ -397,9 +443,10 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
         </nav>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div data-testid="main-pane" className="flex min-w-0 flex-1 flex-col lg:h-full lg:min-h-0">
         <header
-          className="sticky top-0 z-30 grid h-12 grid-cols-[auto_1fr_auto] items-center gap-3 px-3 sm:px-4"
+          data-testid="header-bar"
+          className="z-30 grid h-12 shrink-0 grid-cols-[auto_1fr_auto] items-center gap-3 px-3 sm:px-4"
           style={{
             backgroundColor: 'var(--adw-headerbar-bg)',
             borderBottom: '1px solid var(--adw-hairline)',
@@ -438,8 +485,27 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
             </p>
           </div>
 
-          {/* Headerbar Right Actions: References, PDF Report & Global Units */}
+          {/* Headerbar Right Actions: Install PWA, References, PDF Report & Global Units */}
           <div className="relative flex items-center justify-end gap-1.5">
+            {!pwa.isInstalled && (pwa.isInstallable || pwa.isIOS) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (pwa.isInstallable) {
+                    void pwa.install();
+                  } else {
+                    setIosGuideOpen(true);
+                  }
+                }}
+                aria-label="Instalar aplicativo web Isobar"
+                title="Instalar como aplicativo (PWA)"
+                className="adw-btn-secondary flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] font-semibold"
+                style={{ color: 'var(--adw-accent-text)' }}
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden xl:inline">Instalar</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setRefsOpen(true)}
@@ -571,9 +637,39 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-5 sm:px-6">
-          {(persistence.lastError || persistence.migratedNotice) && (
+        <main
+          data-testid="main-scroll"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
+        >
+          <div className="mx-auto w-full max-w-[1360px] px-4 py-5 sm:px-6">
+          {(!pwa.isOnline || pwa.needRefresh || persistence.lastError || persistence.migratedNotice) && (
             <div className="mb-4 space-y-2 adw-no-print">
+              {!pwa.isOnline && (
+                <AdwBanner tone="warning">
+                  <div className="flex items-center gap-2">
+                    <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {pwa.offlineReady
+                        ? 'Modo offline ativo — recursos e CoolProp WASM carregados do cache local.'
+                        : 'Sem conexão de rede — cálculos já carregados continuam operando localmente.'}
+                    </span>
+                  </div>
+                </AdwBanner>
+              )}
+              {pwa.needRefresh && (
+                <AdwBanner tone="info">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span>Nova versão do Isobar disponível em cache.</span>
+                    <button
+                      type="button"
+                      onClick={pwa.applyUpdate}
+                      className="rounded px-2 py-0.5 text-[11px] font-semibold underline"
+                    >
+                      Atualizar agora
+                    </button>
+                  </div>
+                </AdwBanner>
+              )}
               {persistence.lastError && (
                 <AdwBanner tone="error">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -605,6 +701,7 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
             </div>
           )}
           {children}
+          </div>
         </main>
       </div>
 
@@ -690,30 +787,73 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
               border: '1px solid var(--adw-border)',
             }}
           >
-            <div
-              className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl"
-              style={{ backgroundColor: 'var(--adw-accent)', color: '#ffffff' }}
-            >
-              <svg viewBox="0 0 24 24" className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
-                <path d="M4 18 C7 8, 17 8, 20 18" strokeLinecap="round" />
-                <path d="M6 14 L18 14" strokeLinecap="round" />
-                <circle cx="9" cy="14" r="1.4" fill="currentColor" stroke="none" />
-                <circle cx="15" cy="14" r="1.4" fill="currentColor" stroke="none" />
-              </svg>
-            </div>
+            <img
+              src={iconSrc}
+              alt="Ícone do Isobar"
+              className="mx-auto mb-3 h-16 w-16 rounded-2xl shadow-sm"
+            />
             <h2 id="about-isobar-title" className="text-lg font-bold" style={{ color: 'var(--adw-fg)' }}>
-              Isobar 2.1.2-rc.2
+              Isobar {ISOBAR_VERSION}
             </h2>
             <p className="mt-0.5 font-mono text-xs" style={{ color: 'var(--adw-fg-muted)' }}>
-              Versão 2.1.2-rc.2 · Motor CoolProp {coolpropStatus.version ?? '8.0.1dev'} Offline
+              Versão {ISOBAR_VERSION} · Motor CoolProp {coolpropStatus.version ?? '8.0'} Offline
             </p>
             <p className="mt-3 text-[13px] leading-relaxed" style={{ color: 'var(--adw-fg-muted)' }}>
               Suíte offline de engenharia de refrigeração com equações de estado Helmholtz (CoolProp HEOS/VLE
               para 22 fluidos e misturas zeotrópicas), tipografia científica offline (KaTeX), persistência
-              atômica em diretórios XDG (~/.config/isobar/ e ~/.local/share/isobar/), comparador de cenários,
-              relatórios técnicos em PDF e fundamentação bibliográfica auditável.
+              {persistence.mode === 'xdg'
+                ? ' atômica em diretórios XDG (~/.config/isobar/ e ~/.local/share/isobar/)'
+                : persistence.mode === 'indexeddb'
+                  ? ' local no navegador (IndexedDB)'
+                  : persistence.mode === 'local_fallback'
+                    ? ' local secundária no navegador (localStorage — fallback)'
+                    : isWebTarget
+                      ? ' local no navegador (inicializando)'
+                      : ' local (inicializando)'},
+              comparador de cenários, relatórios técnicos em PDF e fundamentação bibliográfica auditável.
             </p>
-            {devArtifactsAvailable && (
+
+            {(persistence.mode === 'indexeddb' || persistence.mode === 'local_fallback') && (
+              <div
+                className="mt-3 rounded-xl px-3 py-2 text-left text-[11.5px]"
+                style={{
+                  backgroundColor: 'var(--adw-card-alt)',
+                  border: '1px solid var(--adw-hairline)',
+                  color: 'var(--adw-fg-muted)',
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Armazenamento web:{' '}
+                    <strong style={{ color: 'var(--adw-fg)' }}>
+                      {persistence.mode === 'local_fallback'
+                        ? 'localStorage (fallback secundário)'
+                        : persistence.persistentStorageGranted
+                          ? 'IndexedDB (Persistente)'
+                          : 'IndexedDB (Padrão do navegador)'}
+                    </strong>
+                    {pwa.offlineReady && ' · Cache offline pronto'}
+                  </span>
+                  {persistence.mode === 'indexeddb' && !persistence.persistentStorageGranted && (
+                    <button
+                      type="button"
+                      onClick={() => void requestPersistentStorage()}
+                      className="font-semibold underline"
+                      style={{ color: 'var(--adw-accent-text)' }}
+                    >
+                      Solicitar persistência
+                    </button>
+                  )}
+                </div>
+                {persistence.mode === 'local_fallback' && (
+                  <div className="mt-1 text-[10.5px]" style={{ color: 'var(--adw-warning)' }}>
+                    IndexedDB indisponível ou bloqueado neste ambiente. Exporte backups JSON regularmente.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {distInfo?.available && distInfo.downloadUrl ? (
               <div
                 className="mt-4 rounded-xl p-3 text-left"
                 style={{
@@ -722,36 +862,67 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
                 }}
               >
                 <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--adw-fg-muted)' }}>
-                  Pacotes 2.1.2-rc.2 (Download Direto)
+                  Pacotes {distInfo.version} (Download Direto)
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <a
-                    href="/api/appimage/download"
-                    download="Isobar-2.1.2-rc.2-x86_64.AppImage"
+                    href={distInfo.downloadUrl}
+                    download={distInfo.filename}
                     className="adw-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold no-underline"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>AppImage x86_64</span>
                   </a>
-                  <a
-                    href="/api/source/download"
-                    download="Isobar-2.1.2-rc.2-source.zip"
-                    className="adw-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold no-underline"
-                  >
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Código-Fonte (.zip)</span>
-                  </a>
-                  <a
-                    href="/api/checksums/download"
-                    download="Isobar-2.1.2-rc.2-SHA256SUMS.txt"
-                    className="adw-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold no-underline"
-                  >
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>SHA256SUMS.txt</span>
-                  </a>
+                  {distInfo.sourceUrl && (
+                    <a
+                      href={distInfo.sourceUrl}
+                      download={`Isobar-${distInfo.version}-source.zip`}
+                      className="adw-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold no-underline"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Código-Fonte (.zip)</span>
+                    </a>
+                  )}
+                  {distInfo.checksumsUrl && (
+                    <a
+                      href={distInfo.checksumsUrl}
+                      download={`Isobar-${distInfo.version}-SHA256SUMS.txt`}
+                      className="adw-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold no-underline"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>SHA256SUMS.txt</span>
+                    </a>
+                  )}
                 </div>
               </div>
+            ) : (
+              isWebTarget && (
+                <div
+                  className="mt-4 rounded-xl p-3 text-left"
+                  style={{
+                    backgroundColor: 'var(--adw-card-alt)',
+                    border: '1px solid var(--adw-border)',
+                  }}
+                >
+                  <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--adw-fg-muted)' }}>
+                    Versão Nativa Linux (AppImage)
+                  </div>
+                  <p className="mb-2 text-[11.5px]" style={{ color: 'var(--adw-fg-muted)' }}>
+                    Para persistência nativa XDG e integração com Gear Lever, utilize o pacote AppImage publicado nas Releases do GitHub (repositório atualmente privado até publicação oficial).
+                  </p>
+                  <a
+                    href={ISOBAR_RELEASES_LATEST_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="adw-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold no-underline"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Baixar Isobar para Linux</span>
+                  </a>
+                </div>
+              )
             )}
+
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
@@ -772,6 +943,41 @@ export const GnomeShell: React.FC<GnomeShellProps> = ({
                 Fechar
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* iOS Safari Add to Home Screen guide */}
+      {iosGuideOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIosGuideOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl p-5"
+            style={{
+              backgroundColor: 'var(--adw-popover-bg)',
+              boxShadow: 'var(--adw-shadow-popover)',
+              border: '1px solid var(--adw-border)',
+            }}
+          >
+            <h2 className="text-base font-bold">Instalar no iPhone / iPad</h2>
+            <p className="mt-2 text-[13px] leading-relaxed" style={{ color: 'var(--adw-fg-muted)' }}>
+              1. Toque no ícone <strong>Compartilhar</strong> na barra do Safari.<br />
+              2. Selecione <strong>Adicionar à Tela de Início</strong>.<br />
+              3. O Isobar abrirá em tela cheia com cache local.
+            </p>
+            <button
+              type="button"
+              onClick={() => setIosGuideOpen(false)}
+              className="adw-btn-primary mt-4 w-full rounded-lg py-2 text-[13px] font-semibold text-white"
+            >
+              Fechar
+            </button>
           </div>
         </div>
       )}

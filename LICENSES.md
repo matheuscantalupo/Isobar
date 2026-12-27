@@ -1,4 +1,4 @@
-# Licenciamento — Isobar 2.1.2-rc.2
+# Licenciamento — Isobar 2.2.0-rc.9
 
 O código-fonte próprio do **Isobar** (frontend React/TypeScript, modelos de engenharia sobre CoolProp, servidor local nativo em C `appimage/isobar-server.c`, lançador nativo GTK/WebKitGTK `appimage/isobar-webview.c`, scripts de empacotamento, testes e documentação) é distribuído sob a **Licença MIT** ([`LICENSE`](./LICENSE)).
 

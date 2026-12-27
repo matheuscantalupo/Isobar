@@ -29,6 +29,14 @@ import {
   AdwUnitSpinRow,
   AdwViewSwitcher,
 } from './AdwWidgets';
+import {
+  ArrowPlacementResult,
+  DiagramObstacle,
+  arrowToObstacle,
+  estimateLabelWidth,
+  placeDiagramLabels,
+  placeFlowArrowsWithDiagnostics,
+} from './diagram/flowArrows';
 
 const W = 820;
 const H = 440;
@@ -78,10 +86,12 @@ export const PsychroModule: React.FC = () => {
 
   const state = useMemo(
     () => (subMode === 'point' ? solvePsychrometrics(deferredInput) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
     [subMode, deferredInput, coolpropTick]
   );
   const proc = useMemo(
     () => (subMode === 'process' ? solvePsychrometricProcess(deferredProcInput) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
     [subMode, deferredProcInput, coolpropTick]
   );
 
@@ -190,7 +200,7 @@ export const PsychroModule: React.FC = () => {
         (m.state.humidityRatioGKg * wFactor).toFixed(2),
         convertEnthalpyFromKJkg(m.state.enthalpyKJkg, unitSystem).value.toFixed(2),
         convertTempFromC(m.state.wetBulbC, unitSystem).value.toFixed(2),
-        convertTempFromC(m.state.dewPointC, unitSystem).value.toFixed(2),
+        Number.isFinite(m.state.dewPointC) ? convertTempFromC(m.state.dewPointC, unitSystem).value.toFixed(2) : 'N/D',
       ])
     );
   };
@@ -271,7 +281,7 @@ export const PsychroModule: React.FC = () => {
                       Ponto de Orvalho (<Sym base="T" sub="po" />)
                     </span>
                   }
-                  value={`${convertTempFromC(state.dewPointC, unitSystem).value.toFixed(2)} ${tUnit}`}
+                  value={Number.isFinite(state.dewPointC) ? `${convertTempFromC(state.dewPointC, unitSystem).value.toFixed(2)} ${tUnit}` : 'N/D'}
                 />
                 <AdwInfoRow
                   label="Umidade Absoluta (W)"
@@ -479,40 +489,46 @@ export const PsychroModule: React.FC = () => {
             </AdwBanner>
           )}
           {subMode === 'process' && proc && (
-            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-              <AdwMetricTile
-                highlight
-                label="Estado de Saída"
-                value={`${convertTempFromC(proc.stateOut.dryBulbC, unitSystem).value.toFixed(1)} ${tUnit}`}
-                detail={`φ = ${proc.stateOut.relativeHumidityPct.toFixed(0)}% · W = ${unitSystem === 'IP' ? `${(proc.stateOut.humidityRatioGKg * 7).toFixed(1)} gr/lb` : `${proc.stateOut.humidityRatioGKg.toFixed(2)} g/kg`}`}
-              />
-              <AdwMetricTile
-                label="Carga Térmica Total"
-                value={convertPowerFromKW(Math.abs(proc.totalHeatKW), unitSystem).value.toFixed(2)}
-                unit={unitSystem === 'IP' ? 'TR' : 'kW'}
-                detail={`Sensível ${convertPowerFromKW(Math.abs(proc.sensibleHeatKW), unitSystem).value.toFixed(2)} · Latente ${convertPowerFromKW(Math.abs(proc.latentHeatKW), unitSystem).value.toFixed(2)}`}
-              />
-              <AdwMetricTile
-                label="Fator de Calor Sensível (SHR)"
-                value={proc.sensibleHeatRatio.toFixed(2)}
-                detail={
-                  unitSystem === 'IP'
-                    ? `Vazão mássica ${convertMassFlowFromKgH(proc.totalMassFlowKgS * 3600, unitSystem).value.toFixed(0)} lb/h · ${convertVolFlowFromM3H(procInput.air1FlowM3H, unitSystem).value.toFixed(0)} CFM`
-                    : `Vazão mássica ${proc.totalMassFlowKgS.toFixed(2)} kg/s`
-                }
-              />
-              <AdwMetricTile
-                label={procInput.processType === 'humidification' ? 'Água Evaporada' : 'Condensado Drenado'}
-                value={convertMassFlowFromKgH(proc.condensateOrWaterKgH, unitSystem).value.toFixed(1)}
-                unit={unitSystem === 'IP' ? 'lb/h' : 'kg/h'}
-                detail={
-                  <span>
-                    <Sym base="h" sub="saída" /> ={' '}
-                    {convertEnthalpyFromKJkg(proc.stateOut.enthalpyKJkg, unitSystem).value.toFixed(1)}{' '}
-                    {unitSystem === 'IP' ? 'BTU/lb' : 'kJ/kg'}
-                  </span>
-                }
-              />
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                <AdwMetricTile
+                  highlight
+                  label="Estado de Saída"
+                  value={`${convertTempFromC(proc.stateOut.dryBulbC, unitSystem).value.toFixed(1)} ${tUnit}`}
+                  detail={`φ = ${proc.stateOut.relativeHumidityPct.toFixed(0)}% · W = ${unitSystem === 'IP' ? `${(proc.stateOut.humidityRatioGKg * 7).toFixed(1)} gr/lb` : `${proc.stateOut.humidityRatioGKg.toFixed(2)} g/kg`}`}
+                />
+                <AdwMetricTile
+                  label="Carga Térmica Total"
+                  value={convertPowerFromKW(Math.abs(proc.totalHeatKW), unitSystem).value.toFixed(2)}
+                  unit={unitSystem === 'IP' ? 'TR' : 'kW'}
+                  detail={`Sensível ${convertPowerFromKW(Math.abs(proc.sensibleHeatKW), unitSystem).value.toFixed(2)} · Latente ${convertPowerFromKW(Math.abs(proc.latentHeatKW), unitSystem).value.toFixed(2)}`}
+                />
+                <AdwMetricTile
+                  label="Fator de Calor Sensível (SHR)"
+                  value={proc.sensibleHeatRatio !== null ? proc.sensibleHeatRatio.toFixed(2) : 'N/A'}
+                  detail={
+                    unitSystem === 'IP'
+                      ? `Vazão mássica ${convertMassFlowFromKgH(proc.totalMassFlowKgS * 3600, unitSystem).value.toFixed(0)} lb/h · ${convertVolFlowFromM3H(procInput.air1FlowM3H, unitSystem).value.toFixed(0)} CFM`
+                      : `Vazão mássica ${proc.totalMassFlowKgS.toFixed(2)} kg/s`
+                  }
+                />
+                <AdwMetricTile
+                  label={procInput.processType === 'humidification' ? 'Água Evaporada' : 'Condensado Drenado'}
+                  value={convertMassFlowFromKgH(proc.condensateOrWaterKgH, unitSystem).value.toFixed(1)}
+                  unit={unitSystem === 'IP' ? 'lb/h' : 'kg/h'}
+                  detail={
+                    <span>
+                      <Sym base="h" sub="saída" /> ={' '}
+                      {convertEnthalpyFromKJkg(proc.stateOut.enthalpyKJkg, unitSystem).value.toFixed(1)}{' '}
+                      {unitSystem === 'IP' ? 'BTU/lb' : 'kJ/kg'}
+                    </span>
+                  }
+                />
+              </div>
+              <div className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--adw-fg-muted)' }}>
+                Resíduo de balanço energético: {proc.energyBalanceResidualKW.toExponential(2)} kW
+                {proc.isApproximate ? ' · Modelo aproximado (Arden Buck / gás ideal)' : ''}
+              </div>
             </div>
           )}
 
@@ -600,7 +616,14 @@ export const PsychroModule: React.FC = () => {
                   return (
                     <g key={`h-${line.hTarget}`}>
                       <path d={line.d} fill="none" stroke="var(--adw-success)" strokeOpacity={0.35} strokeDasharray="3 3" />
-                      <text x={line.labelPt.x + 2} y={line.labelPt.y - 4} fill="var(--adw-success)" fillOpacity={0.85} className="font-mono text-[9.5px]">
+                      <text
+                        data-property-label="enthalpy"
+                        x={line.labelPt.x + 2}
+                        y={line.labelPt.y - 4}
+                        fill="var(--adw-success)"
+                        fillOpacity={0.85}
+                        className="font-mono text-[9.5px]"
+                      >
                         {hDisp.value.toFixed(0)} {hDisp.unit}
                       </text>
                     </g>
@@ -616,7 +639,13 @@ export const PsychroModule: React.FC = () => {
                       strokeWidth={c.rh === 100 ? 2.2 : 1.1}
                     />
                     {c.labelPt && (
-                      <text x={c.labelPt.x} y={c.labelPt.y} fill="var(--adw-fg-muted)" className="font-mono text-[9.5px]">
+                      <text
+                        data-property-label="rh"
+                        x={c.labelPt.x}
+                        y={c.labelPt.y}
+                        fill="var(--adw-fg-muted)"
+                        className="font-mono text-[9.5px]"
+                      >
                         {c.rh}%
                       </text>
                     )}
@@ -630,42 +659,212 @@ export const PsychroModule: React.FC = () => {
                     <circle cx={px} cy={py} r={6} fill="var(--adw-orange)" stroke="var(--adw-card-bg)" strokeWidth={2} />
                   </>
                 ) : (
-                  proc && (
-                    <>
-                      {proc.processSegments.map((seg, i) => (
-                        <line
-                          key={`seg-${i}`}
-                          x1={mapX(seg.from.T)}
-                          y1={mapY(Math.min(W_MAX, seg.from.W))}
-                          x2={mapX(seg.to.T)}
-                          y2={mapY(Math.min(W_MAX, seg.to.W))}
-                          stroke="var(--adw-orange)"
-                          strokeWidth={seg.dashed ? 1.8 : 2.8}
-                          strokeDasharray={seg.dashed ? '4 4' : undefined}
-                        />
-                      ))}
-                      {proc.markers.map((m) => (
-                        <g key={m.id}>
-                          <circle
-                            cx={mapX(m.state.dryBulbC)}
-                            cy={mapY(Math.min(W_MAX, m.state.humidityRatioGKg))}
-                            r={5.5}
-                            fill={m.id === 'M' || m.id === '2' ? 'var(--adw-orange)' : 'var(--adw-accent)'}
-                            stroke="var(--adw-card-bg)"
-                            strokeWidth={2}
+                  proc && (() => {
+                    const plotBounds = { x: PAD.left + 4, y: PAD.top + 4, w: PLOT_W - 8, h: PLOT_H - 8 };
+                    const PSY_ARROW_POLYGON = [
+                      { x: -6.2, y: -4.6 },
+                      { x: 6.6, y: 0 },
+                      { x: -6.2, y: 4.6 },
+                      { x: -3.6, y: 0 },
+                    ] as const;
+                    const propertyObstacles: DiagramObstacle[] = [];
+                    for (const line of enthalpyLines) {
+                      if (!line) continue;
+                      const hDisp = convertEnthalpyFromKJkg(line.hTarget, unitSystem);
+                      const txt = `${hDisp.value.toFixed(0)} ${hDisp.unit}`;
+                      const w = estimateLabelWidth(txt, 9.5);
+                      propertyObstacles.push({
+                        kind: 'rect',
+                        x: line.labelPt.x + 2,
+                        y: line.labelPt.y - 13.5,
+                        w,
+                        h: 11.5,
+                        id: `psy-h-${line.hTarget}`,
+                      });
+                    }
+                    for (const c of rhCurves) {
+                      if (!c.labelPt) continue;
+                      const txt = `${c.rh}%`;
+                      const w = estimateLabelWidth(txt, 9.5);
+                      propertyObstacles.push({
+                        kind: 'rect',
+                        x: c.labelPt.x,
+                        y: c.labelPt.y - 9.5,
+                        w,
+                        h: 11.5,
+                        id: `psy-rh-${c.rh}`,
+                      });
+                    }
+                    const markerObstacles: DiagramObstacle[] = proc.markers.map((m) => ({
+                      kind: 'circle',
+                      x: mapX(m.state.dryBulbC),
+                      y: mapY(Math.min(W_MAX, m.state.humidityRatioGKg)),
+                      r: 8.5,
+                      id: `psy-m-${m.id}`,
+                    }));
+                    const arrowObstacles: DiagramObstacle[] = [...markerObstacles, ...propertyObstacles];
+                    const arrowDiagnostics: ArrowPlacementResult[] = [];
+                    const lineSegs: Array<{ a: { x: number; y: number }; b: { x: number; y: number } }> = [];
+                    const segArrows = proc.processSegments.map((seg, i) => {
+                      const from = { x: mapX(seg.from.T), y: mapY(Math.min(W_MAX, seg.from.W)) };
+                      const to = { x: mapX(seg.to.T), y: mapY(Math.min(W_MAX, seg.to.W)) };
+                      lineSegs.push({ a: from, b: to });
+                      const res = placeFlowArrowsWithDiagnostics([from, to], arrowObstacles, {
+                        id: `psy-seg-${i}`,
+                        bounds: plotBounds,
+                        maxArrows: 1,
+                        endPadding: 8,
+                        symbolPolygon: PSY_ARROW_POLYGON,
+                        strokeWidth: 2.4,
+                        haloPad: 0.45,
+                        fullScale: 1.0,
+                        compactScale: 0.78,
+                        minReadableScale: 0.62,
+                        minClearance: 0.05,
+                        minSegmentLength: 16,
+                        allowCallout: true,
+                      });
+                      arrowDiagnostics.push(res);
+                      for (const a of res.arrows) {
+                        arrowObstacles.push(arrowToObstacle(a, `psy-arr-${i}`, 0.6));
+                      }
+                      return { i, seg, from, to, arrs: res.arrows };
+                    });
+                    const failedDiagCount = arrowDiagnostics.filter((d) => d.status !== 'placed').length;
+                    const placedLabels = placeDiagramLabels(
+                      proc.markers.map((m) => ({
+                        id: m.id,
+                        text: m.id,
+                        anchorX: mapX(m.state.dryBulbC),
+                        anchorY: mapY(Math.min(W_MAX, m.state.humidityRatioGKg)),
+                        fontSize: 11,
+                        markerRadius: 6.5,
+                        preferredSide: 'top-right' as const,
+                      })),
+                      plotBounds,
+                      arrowObstacles,
+                      lineSegs
+                    );
+                    const lblById = new Map(placedLabels.map((l) => [l.id, l]));
+                    return (
+                      <g
+                        data-psychro-diagnostics-failed={failedDiagCount}
+                        data-psychro-diagnostics-ids={arrowDiagnostics
+                          .filter((d) => d.status !== 'placed')
+                          .map((d) => d.pipeOrProcessId ?? '?')
+                          .join(',')}
+                      >
+                        {segArrows.map(({ i, seg, from, to }) => (
+                          <line
+                            key={`seg-${i}`}
+                            data-psychro-segment={i}
+                            data-process-id={`psy-seg-${i}`}
+                            x1={from.x}
+                            y1={from.y}
+                            x2={to.x}
+                            y2={to.y}
+                            stroke="var(--adw-orange)"
+                            strokeWidth={seg.dashed ? 1.8 : 2.8}
+                            strokeDasharray={seg.dashed ? '4 4' : undefined}
+                            pointerEvents="none"
                           />
-                          <text
-                            x={mapX(m.state.dryBulbC) + 8}
-                            y={mapY(Math.min(W_MAX, m.state.humidityRatioGKg)) - 6}
-                            fill="var(--adw-fg)"
-                            className="font-mono text-[11px] font-bold"
-                          >
-                            {m.id}
-                          </text>
-                        </g>
-                      ))}
-                    </>
-                  )
+                        ))}
+                        {segArrows.flatMap(({ i, arrs }) =>
+                          arrs
+                            .filter((a) => a.placement === 'callout' && a.leaderFrom && a.leaderTo)
+                            .map((a, ai) => (
+                              <line
+                                key={`psy-arr-leader-${i}-${ai}`}
+                                data-arrow-callout-leader={`psy-seg-${i}`}
+                                x1={a.leaderFrom!.x.toFixed(1)}
+                                y1={a.leaderFrom!.y.toFixed(1)}
+                                x2={a.leaderTo!.x.toFixed(1)}
+                                y2={a.leaderTo!.y.toFixed(1)}
+                                stroke="var(--adw-orange)"
+                                strokeWidth={0.95}
+                                strokeOpacity={0.62}
+                                strokeDasharray="2.5 2.5"
+                                pointerEvents="none"
+                              />
+                            ))
+                        )}
+                        {segArrows.flatMap(({ i, arrs }) =>
+                          arrs.map((a, ai) => (
+                            <g
+                              key={`psy-arr-${i}-${ai}`}
+                              data-psychro-arrow={i}
+                              data-flow-arrow={`psy-seg-${i}`}
+                              data-process-id={`psy-seg-${i}`}
+                              data-arrow-kind="psychro-process"
+                              data-arrow-placement={a.placement}
+                              data-arrow-angle={a.angleDeg.toFixed(1)}
+                              data-arrow-scale={a.scale.toFixed(2)}
+                              data-arrow-compact={a.compact ? 'true' : 'false'}
+                              data-arrow-status="placed"
+                              transform={`translate(${a.x.toFixed(1)},${a.y.toFixed(1)}) rotate(${a.angleDeg.toFixed(1)}) scale(${a.scale.toFixed(2)})`}
+                              pointerEvents="none"
+                            >
+                              <polygon
+                                points="-6.2,-4.6 6.6,0 -6.2,4.6 -3.6,0"
+                                fill="var(--adw-orange)"
+                                stroke="var(--adw-card-bg)"
+                                strokeWidth={2.4}
+                                strokeLinejoin="round"
+                                paintOrder="stroke"
+                              />
+                            </g>
+                          ))
+                        )}
+                        {placedLabels
+                          .filter((l) => l.needsLeader)
+                          .map((l) => (
+                            <line
+                              key={`psy-leader-${l.id}`}
+                              x1={l.anchorX.toFixed(1)}
+                              y1={l.anchorY.toFixed(1)}
+                              x2={l.leaderEndX.toFixed(1)}
+                              y2={l.leaderEndY.toFixed(1)}
+                              stroke="var(--adw-fg-subtle)"
+                              strokeWidth={0.9}
+                              strokeOpacity={0.75}
+                              pointerEvents="none"
+                            />
+                          ))}
+                        {proc.markers.map((m) => {
+                          const cx = mapX(m.state.dryBulbC);
+                          const cy = mapY(Math.min(W_MAX, m.state.humidityRatioGKg));
+                          const lbl = lblById.get(m.id);
+                          return (
+                            <g key={m.id} data-psychro-marker={m.id}>
+                              <circle
+                                cx={cx}
+                                cy={cy}
+                                r={5.5}
+                                fill={m.id === 'M' || m.id === '2' ? 'var(--adw-orange)' : 'var(--adw-accent)'}
+                                stroke="var(--adw-card-bg)"
+                                strokeWidth={2}
+                              />
+                              {lbl && (
+                                <text
+                                  data-psychro-label={m.id}
+                                  x={lbl.x.toFixed(1)}
+                                  y={lbl.y.toFixed(1)}
+                                  textAnchor={lbl.textAnchor}
+                                  fill="var(--adw-fg)"
+                                  stroke="var(--adw-card-bg)"
+                                  strokeWidth={3}
+                                  paintOrder="stroke"
+                                  className="font-mono text-[11px] font-bold"
+                                >
+                                  {m.id}
+                                </text>
+                              )}
+                            </g>
+                          );
+                        })}
+                      </g>
+                    );
+                  })()
                 )}
 
                 {psyProbe && (
@@ -712,7 +911,7 @@ export const PsychroModule: React.FC = () => {
                       <Sym base="T" sub="bu" /> = {convertTempFromC(psyProbe.wetBulbC, unitSystem).value.toFixed(1)} {tUnit}
                     </span>
                     <span>
-                      <Sym base="T" sub="po" /> = {convertTempFromC(psyProbe.dewPointC, unitSystem).value.toFixed(1)} {tUnit}
+                      <Sym base="T" sub="po" /> = {Number.isFinite(psyProbe.dewPointC) ? `${convertTempFromC(psyProbe.dewPointC, unitSystem).value.toFixed(1)} ${tUnit}` : 'N/D'}
                     </span>
                     <span>
                       h = {convertEnthalpyFromKJkg(psyProbe.enthalpyKJkg, unitSystem).value.toFixed(1)} {unitSystem === 'IP' ? 'BTU/lb' : 'kJ/kg'}

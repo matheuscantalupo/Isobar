@@ -12,7 +12,9 @@ import {
   cpStateFromPT,
 } from './coolpropEngine';
 import {
+  GWP_METHODOLOGY_SOURCE,
   REFRIGERANT_LIST,
+  REFRIGERANTS,
   getSaturationAtTemp,
   getSaturationBubbleDew,
   getStateFromPT,
@@ -202,7 +204,7 @@ test('Single-stage R134a, two-stage R717, and transcritical R744 cycles satisfy 
   assert.equal(res.engineUsed, 'coolprop_heos');
   assert.equal(res.isApproximate, false);
   assert.ok(res.copCooling > 2.0 && res.copCooling < 4.5, `COP=${res.copCooling}`);
-  assert.ok(res.carnotEfficiencyPct > 35 && res.carnotEfficiencyPct < 80);
+  assert.ok(res.carnotEfficiencyPct !== null && res.carnotEfficiencyPct > 35 && res.carnotEfficiencyPct < 80);
   assert.ok(res.condenserHeatKW > res.coolingCapacityKW + res.compressorShaftPowerKW * 0.9);
 
   const base = {
@@ -341,7 +343,7 @@ test('Psychrometrics uses CoolProp HAPropsSI, detects dry coil, conserves enthal
     humidifierEffectiveness: 0.7,
   });
   assert.equal(dryCoil.condensateOrWaterKgH, 0);
-  assert.ok(Math.abs(dryCoil.sensibleHeatRatio - 1.0) < 0.02);
+  assert.ok(dryCoil.sensibleHeatRatio !== null && Math.abs(dryCoil.sensibleHeatRatio - 1.0) < 0.02);
 
   // Wet cooling coil
   const wetCoil = solvePsychrometricProcess({
@@ -360,7 +362,11 @@ test('Psychrometrics uses CoolProp HAPropsSI, detects dry coil, conserves enthal
   });
   assert.ok(wetCoil.totalHeatKW > wetCoil.sensibleHeatKW);
   assert.ok(wetCoil.condensateOrWaterKgH > 5);
-  assert.ok(wetCoil.sensibleHeatRatio > 0.4 && wetCoil.sensibleHeatRatio < 0.9);
+  assert.ok(
+    wetCoil.sensibleHeatRatio !== null &&
+      wetCoil.sensibleHeatRatio > 0.4 &&
+      wetCoil.sensibleHeatRatio < 0.9
+  );
 });
 
 test('Secondary fluids document model references and emit explicit outOfRange warnings when bounds exceeded', () => {
@@ -414,7 +420,7 @@ test('Heat exchanger LMTD & ε-NTU computes real Cr for zeotropic glide (R407C) 
   assert.equal(hx.isValidApproach, true);
   assert.ok(hx.glideK > 3.5);
   assert.ok(hx.capacityRateRatioCr > 0);
-  assert.ok(hx.requiredAreaM2 > 2 && hx.requiredAreaM2 < 12);
+  assert.ok(hx.requiredAreaM2 !== null && hx.requiredAreaM2 > 2 && hx.requiredAreaM2 < 12);
 
   const bad = solveHeatExchanger({
     type: 'plate_evap',
@@ -599,7 +605,8 @@ test('Evaluation taxonomy reports supportingMeasurements and insufficient-data s
     liquidLineDropBar: 0.25,
     evapDistributorDropBar: 0.7,
   });
-  assert.ok(valve.kvFactorM3H > 0.2 && valve.kvFactorM3H < 2.0);
+  assert.equal(valve.valid, true);
+  assert.ok(valve.kvFactorM3H !== null && valve.kvFactorM3H > 0.2 && valve.kvFactorM3H < 2.0);
   assert.equal(valve.flashGasRisk, false);
 
   const riser = checkRiserOilReturn({
@@ -629,7 +636,8 @@ test('Evaluation taxonomy reports supportingMeasurements and insufficient-data s
     suctionLineLengthM: 25,
     suctionLineIdMm: 38.23,
   });
-  assert.ok(charge.totalChargeKg > 15 && charge.totalChargeKg < 80);
+  assert.equal(charge.valid, true);
+  assert.ok(charge.totalChargeKg !== null && charge.totalChargeKg > 15 && charge.totalChargeKg < 80);
 
   const powerConv = convertEngineeringUnits('power', 'TR', 10);
   assert.ok(Math.abs(powerConv[0].value - 35.1685) < 0.01);
@@ -660,7 +668,7 @@ test('Units, kPa support, ASHRAE datum, CSV export, diagram curves, and cycle pr
   assert.ok(Math.abs(convertEnthalpyFromKJkg(satMinus40.hf, 'SI', ashraeOffset.hOffsetKJkg).value) < 0.05);
 
   const csv = buildCsvString(['Ponto', 'Nota'], [['1 · Sucção', 'Valor "teste", ok']]);
-  assert.ok(csv.startsWith('\uFEFFPonto,Nota\n'));
+  assert.ok(csv.startsWith('\uFEFFPonto,Nota\r\n'));
   assert.ok(csv.includes('"Valor ""teste"", ok"'));
 
   assert.ok(generateIsentropePh('R134a', 1.75, 1.5, 20).length >= 10);
@@ -736,6 +744,51 @@ test('Units, kPa support, ASHRAE datum, CSV export, diagram curves, and cycle pr
   }, ['R404A', 'R448A', 'R290']);
   assert.equal(screening.length, 3);
   assert.equal(ALL_MODULE_REFERENCE_DOCS.length, 12);
+
+  // GWP methodology transparency (IPCC AR4 100-year)
+  assert.equal(GWP_METHODOLOGY_SOURCE, 'IPCC AR4 (100 anos)');
+  for (const ref of REFRIGERANT_LIST) {
+    assert.equal(ref.gwpSource, GWP_METHODOLOGY_SOURCE);
+  }
+  assert.ok(REFRIGERANTS.R1234yf.description.includes('AR4'));
+
+  // Supersaturated mixing produces condensate and closes First Law residual cleanly
+  const mixFog = solvePsychrometricProcess({
+    processType: 'mixing',
+    altitudeM: 0,
+    air1DryBulbC: 2,
+    air1RhPct: 95,
+    air1FlowM3H: 2000,
+    air2DryBulbC: 36,
+    air2RhPct: 95,
+    air2FlowM3H: 2000,
+    coilAdpC: 9,
+    coilBypassFactor: 0.15,
+    heatingDeltaTK: 10,
+    humidifierEffectiveness: 0.7,
+  });
+  assert.ok(mixFog.condensateOrWaterKgH > 0, 'Supersaturated mix must condense liquid water');
+  assert.ok(mixFog.energyBalanceResidualKW < 0.05, `mix energy residual=${mixFog.energyBalanceResidualKW}`);
+  assert.ok(mixFog.warnings.some((w) => w.toLowerCase().includes('condens')));
+
+  assert.throws(
+    () =>
+      solvePsychrometricProcess({
+        processType: 'heating',
+        altitudeM: 0,
+        air1DryBulbC: 20,
+        air1RhPct: 50,
+        air1FlowM3H: 0,
+        air2DryBulbC: 20,
+        air2RhPct: 50,
+        air2FlowM3H: 0,
+        coilAdpC: 9,
+        coilBypassFactor: 0.15,
+        heatingDeltaTK: 10,
+        humidifierEffectiveness: 0.7,
+      }),
+    RangeError
+  );
 });
 
 test('Isolated XDG persistence writes atomically, survives simulated restarts, and migrates v1 + localStorage cleanly', () => {

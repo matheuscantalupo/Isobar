@@ -13,6 +13,18 @@ import {
   initCoolProp,
   subscribeCoolPropStatus,
 } from '../thermo/coolpropEngine';
+import {
+  AppTarget,
+  PersistenceMode,
+  PersistencePaths,
+  PlatformAdapter,
+  createPlatformAdapter,
+  createWebAdapter,
+} from '../platform';
+import {
+  ScenarioBatchValidationResult,
+  validateImportedScenarios,
+} from '../utils/scenarioValidation';
 
 export type ModuleTab =
   | 'cycles'
@@ -37,21 +49,18 @@ export interface SavedCycleScenario {
   config: CycleInput;
 }
 
-export interface PersistencePaths {
-  configDir: string;
-  dataDir: string;
-  settingsFile: string;
-  scenariosFile: string;
-}
+export type { PersistencePaths };
 
 export interface PersistenceStatus {
-  mode: 'xdg' | 'local_fallback' | 'initializing';
+  target: AppTarget;
+  mode: PersistenceMode;
   hydrated: boolean;
   saving: boolean;
   lastSavedAt: string | null;
   lastError: string | null;
   migratedNotice: string | null;
   paths: PersistencePaths | null;
+  persistentStorageGranted: boolean;
 }
 
 export interface CycleHandoffSeed {
@@ -101,7 +110,11 @@ interface EngineeringContextValue extends EngineeringSettings {
   updateScenario: (id: string, patch: { name?: string; notes?: string; config?: CycleInput }) => void;
   deleteScenario: (id: string) => void;
   importScenarios: (items: SavedCycleScenario[]) => number;
+  importScenariosDetailed: (
+    items: unknown
+  ) => ScenarioBatchValidationResult<SavedCycleScenario>;
   persistence: PersistenceStatus;
+  requestPersistentStorage: () => Promise<boolean>;
   dismissPersistenceError: () => void;
   dismissMigratedNotice: () => void;
   coolpropStatus: CoolPropRuntimeStatus;
@@ -118,7 +131,7 @@ interface EngineeringContextValue extends EngineeringSettings {
 
 const LEGACY_SETTINGS_KEY = 'isobar.engineeringSettings.v1';
 const LEGACY_SCENARIOS_KEY = 'isobar.savedScenarios.v1';
-const XDG_MIGRATED_FLAG_KEY = 'isobar.xdgMigrated.v2';
+const MIGRATED_FLAG_KEY = 'isobar.xdgMigrated.v2';
 
 const DEFAULT_SETTINGS: EngineeringSettings = {
   unitSystem: 'SI',
@@ -169,7 +182,15 @@ export const EngineeringProvider: React.FC<{ children: React.ReactNode }> = ({ c
     readLocalCacheScenarios()
   );
 
-  const [persistence, setPersistence] = useState<PersistenceStatus>({
+  const adapterRef = useRef<PlatformAdapter<EngineeringSettings, SavedCycleScenario> | null>(null);
+  if (!adapterRef.current) {
+    adapterRef.current = createPlatformAdapter<EngineeringSettings, SavedCycleScenario>(
+      sanitizeSettings
+    );
+  }
+
+  const [persistence, setPersistence] = useState<PersistenceStatus>(() => ({
+    target: adapterRef.current!.target,
     mode: 'initializing',
     hydrated: false,
     saving: false,
@@ -177,7 +198,8 @@ export const EngineeringProvider: React.FC<{ children: React.ReactNode }> = ({ c
     lastError: null,
     migratedNotice: null,
     paths: null,
-  });
+    persistentStorageGranted: false,
+  }));
 
   const [cycleSeed, setCycleSeed] = useState<CycleHandoffSeed | null>(null);
   const [pipingSeed, setPipingSeed] = useState<PipingHandoffSeed | null>(null);
@@ -203,101 +225,97 @@ export const EngineeringProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return unsub;
   }, []);
 
-  // Bootstrap from XDG storage + one-time migration from legacy localStorage
+  // Bootstrap from platform adapter (XDG on Linux Desktop, IndexedDB on Web PWA) + one-time legacy localStorage migration
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      let adapter = adapterRef.current!;
+      let boot;
       try {
-        const res = await fetch('/api/persistence/bootstrap', { cache: 'no-store' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const boot = (await res.json()) as {
-          settings?: EngineeringSettings;
-          scenarios?: SavedCycleScenario[];
-          migratedFromV1?: boolean;
-          paths?: PersistencePaths;
-          warnings?: string[];
-        };
-
-        if (cancelled) return;
-
-        let effectiveSettings = sanitizeSettings(boot.settings);
-        let effectiveScenarios = Array.isArray(boot.scenarios) ? boot.scenarios : [];
-        let notice: string | null = boot.migratedFromV1
-          ? 'Dados legados em diretório XDG v1 migrados automaticamente para o formato v2.'
-          : null;
-
-        let alreadyMigratedLs = false;
-        try {
-          alreadyMigratedLs = localStorage.getItem(XDG_MIGRATED_FLAG_KEY) === '1';
-        } catch {
-          alreadyMigratedLs = false;
-        }
-
-        const localSettings = readLocalCacheSettings();
-        const localScenarios = readLocalCacheScenarios();
-
-        if (!alreadyMigratedLs && (localSettings || localScenarios.length > 0)) {
-          const migRes = await fetch('/api/persistence/migrate-localstorage', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              settings: localSettings,
-              scenarios: localScenarios,
-            }),
-          });
-          if (migRes.ok) {
-            const migData = (await migRes.json()) as {
-              settings?: EngineeringSettings;
-              scenarios?: SavedCycleScenario[];
-              mergedScenariosCount?: number;
-              mergedSettings?: boolean;
-            };
-            if (!cancelled) {
-              if (migData.settings) effectiveSettings = sanitizeSettings(migData.settings);
-              if (Array.isArray(migData.scenarios)) effectiveScenarios = migData.scenarios;
-              if ((migData.mergedScenariosCount ?? 0) > 0 || migData.mergedSettings) {
-                notice = `Migração automática concluída: ${migData.mergedScenariosCount ?? 0} cenário(s) recuperado(s) do armazenamento local anterior para ~/.local/share/isobar/.`;
-              }
-              try {
-                localStorage.setItem(XDG_MIGRATED_FLAG_KEY, '1');
-              } catch {
-                /* ignore */
-              }
-            }
-          }
-        }
-
-        if (cancelled) return;
-
-        skipNextSettingsSyncRef.current = true;
-        skipNextScenariosSyncRef.current = true;
-        hydratedRef.current = true;
-
-        setSettings(effectiveSettings);
-        setSavedScenarios(effectiveScenarios);
-        setPersistence({
-          mode: 'xdg',
-          hydrated: true,
-          saving: false,
-          lastSavedAt: new Date().toISOString(),
-          lastError:
-            boot.warnings && boot.warnings.length > 0 ? boot.warnings.join(' | ') : null,
-          migratedNotice: notice,
-          paths: boot.paths ?? null,
-        });
+        boot = await adapter.bootstrap();
       } catch (err) {
         if (cancelled) return;
-        hydratedRef.current = true;
-        setPersistence({
-          mode: 'local_fallback',
-          hydrated: true,
-          saving: false,
-          lastSavedAt: null,
-          lastError: `Persistência XDG indisponível (${err instanceof Error ? err.message : 'erro de conexão'}); usando cache local secundário.`,
-          migratedNotice: null,
-          paths: null,
-        });
+        // If desktop loopback API is unavailable (e.g. static hosting fallback), transparently switch to IndexedDB web adapter
+        if (adapter.target === 'desktop') {
+          const fallbackWeb = createWebAdapter<EngineeringSettings, SavedCycleScenario>(
+            sanitizeSettings
+          );
+          adapterRef.current = fallbackWeb;
+          adapter = fallbackWeb;
+          boot = await adapter.bootstrap();
+        } else {
+          hydratedRef.current = true;
+          setPersistence({
+            target: adapter.target,
+            mode: 'local_fallback',
+            hydrated: true,
+            saving: false,
+            lastSavedAt: null,
+            lastError: `Persistência indisponível (${err instanceof Error ? err.message : 'erro de conexão'}); usando cache local secundário.`,
+            migratedNotice: null,
+            paths: null,
+            persistentStorageGranted: false,
+          });
+          return;
+        }
       }
+
+      if (cancelled) return;
+
+      let effectiveSettings = boot.settings ? sanitizeSettings(boot.settings) : readLocalCacheSettings() ?? DEFAULT_SETTINGS;
+      let effectiveScenarios = Array.isArray(boot.scenarios) ? boot.scenarios : [];
+      let notice: string | null = boot.migratedNotice ?? null;
+
+      let alreadyMigratedLs: boolean;
+      try {
+        alreadyMigratedLs = localStorage.getItem(MIGRATED_FLAG_KEY) === '1';
+      } catch {
+        alreadyMigratedLs = false;
+      }
+
+      const localSettings = readLocalCacheSettings();
+      const localScenarios = readLocalCacheScenarios();
+
+      if (
+        boot.mode !== 'local_fallback' &&
+        !alreadyMigratedLs &&
+        (localSettings || localScenarios.length > 0)
+      ) {
+        const mig = await adapter.migrateFromLocalStorage({
+          settings: localSettings,
+          scenarios: localScenarios,
+        });
+        if (mig.ok && !cancelled) {
+          if (mig.settings) effectiveSettings = sanitizeSettings(mig.settings);
+          if (Array.isArray(mig.scenarios)) effectiveScenarios = mig.scenarios;
+          if (mig.notice) notice = mig.notice;
+          try {
+            localStorage.setItem(MIGRATED_FLAG_KEY, '1');
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+
+      if (cancelled) return;
+
+      skipNextSettingsSyncRef.current = true;
+      skipNextScenariosSyncRef.current = true;
+      hydratedRef.current = true;
+
+      setSettings(effectiveSettings);
+      setSavedScenarios(effectiveScenarios);
+      setPersistence({
+        target: adapter.target,
+        mode: boot.mode,
+        hydrated: true,
+        saving: false,
+        lastSavedAt: boot.mode === 'local_fallback' ? null : new Date().toISOString(),
+        lastError: boot.warnings.length > 0 ? boot.warnings.join(' | ') : null,
+        migratedNotice: notice,
+        paths: boot.paths ?? null,
+        persistentStorageGranted: Boolean(boot.persistentStorageGranted),
+      });
     })();
 
     return () => {
@@ -305,7 +323,7 @@ export const EngineeringProvider: React.FC<{ children: React.ReactNode }> = ({ c
     };
   }, []);
 
-  // Persist settings to XDG (~/.config/isobar/settings.v2.json) + cache mirror
+  // Persist settings via active platform adapter + secondary cache mirror
   useEffect(() => {
     try {
       localStorage.setItem(LEGACY_SETTINGS_KEY, JSON.stringify(settings));
@@ -320,43 +338,32 @@ export const EngineeringProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     let cancelled = false;
     setPersistence((prev) => ({ ...prev, saving: true }));
-    fetch('/api/persistence/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ settings }),
-    })
-      .then(async (res) => {
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok || body.ok === false) {
-          throw new Error(body.error || `HTTP ${res.status}`);
-        }
-        if (!cancelled) {
-          setPersistence((prev) => ({
-            ...prev,
-            mode: 'xdg',
-            saving: false,
-            lastSavedAt: new Date().toISOString(),
-            lastError: null,
-            paths: body.paths ?? prev.paths,
-          }));
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setPersistence((prev) => ({
-            ...prev,
-            saving: false,
-            lastError: `Erro ao gravar configurações em ~/.config/isobar/: ${err instanceof Error ? err.message : String(err)}`,
-          }));
-        }
-      });
+    void adapterRef.current!.saveSettings(settings).then((result) => {
+      if (cancelled) return;
+      if (result.ok) {
+        setPersistence((prev) => ({
+          ...prev,
+          mode: result.mode,
+          saving: false,
+          lastSavedAt: new Date().toISOString(),
+          lastError: result.warning ?? null,
+          paths: result.paths ?? prev.paths,
+        }));
+      } else {
+        setPersistence((prev) => ({
+          ...prev,
+          saving: false,
+          lastError: result.error ?? 'Erro ao salvar configurações.',
+        }));
+      }
+    });
 
     return () => {
       cancelled = true;
     };
   }, [settings]);
 
-  // Persist scenarios to XDG (~/.local/share/isobar/scenarios.v2.json) + cache mirror
+  // Persist scenarios via active platform adapter + secondary cache mirror
   useEffect(() => {
     try {
       localStorage.setItem(LEGACY_SCENARIOS_KEY, JSON.stringify(savedScenarios));
@@ -371,36 +378,25 @@ export const EngineeringProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     let cancelled = false;
     setPersistence((prev) => ({ ...prev, saving: true }));
-    fetch('/api/persistence/scenarios', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ scenarios: savedScenarios }),
-    })
-      .then(async (res) => {
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok || body.ok === false) {
-          throw new Error(body.error || `HTTP ${res.status}`);
-        }
-        if (!cancelled) {
-          setPersistence((prev) => ({
-            ...prev,
-            mode: 'xdg',
-            saving: false,
-            lastSavedAt: new Date().toISOString(),
-            lastError: null,
-            paths: body.paths ?? prev.paths,
-          }));
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setPersistence((prev) => ({
-            ...prev,
-            saving: false,
-            lastError: `Erro ao gravar cenários em ~/.local/share/isobar/: ${err instanceof Error ? err.message : String(err)}`,
-          }));
-        }
-      });
+    void adapterRef.current!.saveScenarios(savedScenarios).then((result) => {
+      if (cancelled) return;
+      if (result.ok) {
+        setPersistence((prev) => ({
+          ...prev,
+          mode: result.mode,
+          saving: false,
+          lastSavedAt: new Date().toISOString(),
+          lastError: result.warning ?? null,
+          paths: result.paths ?? prev.paths,
+        }));
+      } else {
+        setPersistence((prev) => ({
+          ...prev,
+          saving: false,
+          lastError: result.error ?? 'Erro ao salvar cenários.',
+        }));
+      }
+    });
 
     return () => {
       cancelled = true;
@@ -481,27 +477,45 @@ export const EngineeringProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setSavedScenarios((prev) => prev.filter((s) => s.id !== id));
   }, []);
 
-  const importScenarios = useCallback((items: SavedCycleScenario[]): number => {
-    const valid = items.filter(
-      (x) =>
-        x &&
-        typeof x.name === 'string' &&
-        x.config &&
-        typeof x.config.refrigerantId === 'string' &&
-        typeof x.config.tEvapC === 'number'
-    );
-    if (valid.length === 0) return 0;
-    setSavedScenarios((prev) => {
-      const existingIds = new Set(prev.map((p) => p.id));
-      const fresh = valid.map((v, i) => ({
-        ...v,
-        id: existingIds.has(v.id)
-          ? `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`
-          : v.id,
-      }));
-      return [...fresh, ...prev].slice(0, 64);
-    });
-    return valid.length;
+  const savedScenariosRef = useRef<SavedCycleScenario[]>(savedScenarios);
+  useEffect(() => {
+    savedScenariosRef.current = savedScenarios;
+  }, [savedScenarios]);
+
+  const importScenariosDetailed = useCallback(
+    (items: unknown): ScenarioBatchValidationResult<SavedCycleScenario> => {
+      const existingIds = savedScenariosRef.current.map((s) => s.id);
+      const result = validateImportedScenarios(items, existingIds);
+      if (result.valid.length > 0) {
+        setSavedScenarios((prev) => {
+          const prevIds = new Set(prev.map((p) => p.id));
+          const deduped = result.valid.map((v, i) => ({
+            ...v,
+            id: prevIds.has(v.id)
+              ? `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`
+              : v.id,
+          }));
+          return [...deduped, ...prev].slice(0, 64);
+        });
+      }
+      return result;
+    },
+    []
+  );
+
+  const importScenarios = useCallback(
+    (items: SavedCycleScenario[]): number => {
+      return importScenariosDetailed(items).valid.length;
+    },
+    [importScenariosDetailed]
+  );
+
+  const requestPersistentStorage = useCallback(async (): Promise<boolean> => {
+    const adapter = adapterRef.current;
+    if (!adapter?.requestPersistentStorage) return false;
+    const granted = await adapter.requestPersistentStorage();
+    setPersistence((prev) => ({ ...prev, persistentStorageGranted: granted }));
+    return granted;
   }, []);
 
   const dismissPersistenceError = useCallback(
@@ -550,7 +564,9 @@ export const EngineeringProvider: React.FC<{ children: React.ReactNode }> = ({ c
         updateScenario,
         deleteScenario,
         importScenarios,
+        importScenariosDetailed,
         persistence,
+        requestPersistentStorage,
         dismissPersistenceError,
         dismissMigratedNotice,
         coolpropStatus,

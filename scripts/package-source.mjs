@@ -5,18 +5,26 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 
 const ROOT_DIR = process.cwd();
+const PKG = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+const VERSION = PKG.version;
 const OUT_DIR = path.join(ROOT_DIR, '.appimage-out');
-const OUT_ZIP = path.join(OUT_DIR, 'Isobar-2.1.2-rc.2-source.zip');
-const PREFIX = 'Isobar-2.1.2-rc.2-source';
+const OUT_ZIP = path.join(OUT_DIR, `Isobar-${VERSION}-source.zip`);
+const PREFIX = `Isobar-${VERSION}-source`;
 
 const EXCLUDED_TOP = new Set([
   '.git',
   '.aistudio',
   '.appimage-out',
   '.playwright-cli',
+  'coverage',
   'dist',
+  'dist-desktop',
+  'dist-web',
+  'dev-dist',
   'node_modules',
+  'playwright-report',
   'server.js',
+  'test-results',
 ]);
 
 const EXCLUDED_REL_PREFIXES = [

@@ -1,4 +1,4 @@
-import { getSaturationAtTemp, getStateFromPT } from './refrigerants';
+import { REFRIGERANTS, getSaturationAtTemp, getStateFromPT } from './refrigerants';
 
 export type LineType = 'suction' | 'discharge' | 'liquid';
 export type PipeMaterial = 'copper_acr' | 'steel_sch40';
@@ -108,11 +108,23 @@ export interface PipeSizingOutput {
 }
 
 /**
- * Haaland explicit approximation of Colebrook-White friction factor (1983)
+ * Fator de atrito de Darcy:
+ * - Regime laminar (0 < Re <= 2300): equação exata de Hagen-Poiseuille, f = 64 / Re.
+ * - Região de transição (2300 < Re < 4000) e turbulento (Re >= 4000): aproximação explícita
+ *   de Haaland (1983) para Colebrook-White; a região de transição é sinalizada como aproximada.
+ * Lança RangeError para Reynolds inválido (não finito ou <= 0).
  */
-function frictionFactorHaaland(reynolds: number, relRoughness: number): number {
-  if (reynolds < 2300) {
-    return 64 / Math.max(100, reynolds);
+export function frictionFactorHaaland(reynolds: number, relRoughness: number): number {
+  if (!Number.isFinite(reynolds) || reynolds <= 0) {
+    throw new RangeError(`Número de Reynolds inválido (${reynolds}): esperado valor finito > 0.`);
+  }
+  if (!Number.isFinite(relRoughness) || relRoughness < 0) {
+    throw new RangeError(
+      `Rugosidade relativa inválida (${relRoughness}): esperado valor finito >= 0.`
+    );
+  }
+  if (reynolds <= 2300) {
+    return 64 / reynolds;
   }
   const term = Math.pow(relRoughness / 3.7, 1.11) + 6.9 / reynolds;
   const invSqrtF = -1.8 * Math.log10(term);
@@ -134,19 +146,54 @@ function estimateMinVerticalOilVelocityMS(lineType: LineType, rhoKgM3: number): 
 }
 
 export function sizeRefrigerationPipe(input: PipeSizingInput): PipeSizingOutput {
-  const coolingCapacityKW = Math.max(0.05, Number.isFinite(input.coolingCapacityKW) ? input.coolingCapacityKW : 1);
-  const equivalentLengthM = Math.max(0.5, Number.isFinite(input.equivalentLengthM) ? input.equivalentLengthM : 10);
-  const maxDeltaTK = Math.max(0.1, Number.isFinite(input.maxDeltaTK) ? input.maxDeltaTK : 1.0);
+  if (!Number.isFinite(input.coolingCapacityKW) || input.coolingCapacityKW <= 0) {
+    throw new RangeError('Capacidade frigorífica inválida para dimensionamento de tubulação (deve ser > 0 kW).');
+  }
+  if (!Number.isFinite(input.equivalentLengthM) || input.equivalentLengthM <= 0) {
+    throw new RangeError('Comprimento equivalente inválido (deve ser > 0 m).');
+  }
+  if (!Number.isFinite(input.maxDeltaTK) || input.maxDeltaTK <= 0) {
+    throw new RangeError('Queda máxima ΔT_{sat} inválida (deve ser > 0 K).');
+  }
+  if (!Number.isFinite(input.tEvapC) || !Number.isFinite(input.tCondC) || input.tEvapC >= input.tCondC) {
+    throw new RangeError('Temperaturas de saturação inválidas (T_evap deve ser finita e menor que T_cond).');
+  }
+  const coolingCapacityKW = input.coolingCapacityKW;
+  const equivalentLengthM = input.equivalentLengthM;
+  const maxDeltaTK = input.maxDeltaTK;
   const hasVerticalRiser =
     input.lineType !== 'liquid' && (input.hasVerticalRiser ?? true);
-  const minPartLoadPct = Math.min(100, Math.max(15, input.minPartLoadPct ?? 50));
+  const rawPartLoad = input.minPartLoadPct ?? 50;
+  if (!Number.isFinite(rawPartLoad) || rawPartLoad < 10 || rawPartLoad > 100) {
+    throw new RangeError('Carga parcial mínima inválida (esperado entre 10% e 100%).');
+  }
+  const minPartLoadPct = rawPartLoad;
+
+  const spec = REFRIGERANTS[input.refrigerantId];
+  if (!spec) {
+    throw new RangeError(`Refrigerante inválido: ${input.refrigerantId}.`);
+  }
+  const tCritC = spec.Tc - 273.15;
+  if (input.tCondC >= tCritC - 0.5) {
+    throw new RangeError(
+      `Não suportado em regime supercrítico/próximo ao ponto crítico (T_cond = ${input.tCondC.toFixed(1)} °C ≥ ${(tCritC - 0.5).toFixed(1)} °C para ${spec.id}): a conversão ΔP → ΔT_sat requer curva de saturação subcrítica.`
+    );
+  }
+  if (input.tEvapC >= tCritC - 0.5) {
+    throw new RangeError(
+      `Temperatura de evaporação fora do domínio subcrítico (T_evap = ${input.tEvapC.toFixed(1)} °C para ${spec.id}).`
+    );
+  }
 
   const satEvap = getSaturationAtTemp(input.refrigerantId, input.tEvapC);
   const satCond = getSaturationAtTemp(input.refrigerantId, input.tCondC);
   const stEvapOut = getStateFromPT(input.refrigerantId, satEvap.P_bar, satEvap.T_C + 7);
   const stCondOut = getStateFromPT(input.refrigerantId, satCond.P_bar, satCond.T_C - 3);
 
-  const q0Spec = Math.max(20, stEvapOut.h - stCondOut.h);
+  const q0Spec = stEvapOut.h - stCondOut.h;
+  if (!Number.isFinite(q0Spec) || q0Spec <= 0) {
+    throw new RangeError(`Efeito frigorífico específico inválido (Δh = ${q0Spec.toFixed(2)} kJ/kg <= 0).`);
+  }
   const massFlowKgS = coolingCapacityKW / q0Spec;
 
   let rho = stEvapOut.rho;
@@ -162,8 +209,8 @@ export function sizeRefrigerationPipe(input: PipeSizingInput): PipeSizingOutput 
     } else {
       mu = 1.12e-5;
     }
-    const satPlus = getSaturationAtTemp(input.refrigerantId, input.tEvapC + 0.5);
-    const satMinus = getSaturationAtTemp(input.refrigerantId, input.tEvapC - 0.5);
+    const satPlus = getSaturationAtTemp(input.refrigerantId, Math.min(tCritC - 0.2, input.tEvapC + 0.5));
+    const satMinus = getSaturationAtTemp(input.refrigerantId, Math.max(spec.minTempC, input.tEvapC - 0.5));
     dPdT_barK = Math.max(0.01, satPlus.P_bar - satMinus.P_bar);
   } else if (input.lineType === 'discharge') {
     const stDis = getStateFromPT(input.refrigerantId, satCond.P_bar, satCond.T_C + 35);
@@ -174,8 +221,8 @@ export function sizeRefrigerationPipe(input: PipeSizingInput): PipeSizingOutput 
     } else {
       mu = 1.38e-5;
     }
-    const satPlus = getSaturationAtTemp(input.refrigerantId, input.tCondC + 0.5);
-    const satMinus = getSaturationAtTemp(input.refrigerantId, input.tCondC - 0.5);
+    const satPlus = getSaturationAtTemp(input.refrigerantId, Math.min(tCritC - 0.2, input.tCondC + 0.5));
+    const satMinus = getSaturationAtTemp(input.refrigerantId, Math.max(spec.minTempC, input.tCondC - 0.5));
     dPdT_barK = Math.max(0.02, satPlus.P_bar - satMinus.P_bar);
   } else {
     rho = stCondOut.rho;
@@ -185,8 +232,8 @@ export function sizeRefrigerationPipe(input: PipeSizingInput): PipeSizingOutput 
     } else {
       mu = 1.55e-4;
     }
-    const satPlus = getSaturationAtTemp(input.refrigerantId, input.tCondC + 0.5);
-    const satMinus = getSaturationAtTemp(input.refrigerantId, input.tCondC - 0.5);
+    const satPlus = getSaturationAtTemp(input.refrigerantId, Math.min(tCritC - 0.2, input.tCondC + 0.5));
+    const satMinus = getSaturationAtTemp(input.refrigerantId, Math.max(spec.minTempC, input.tCondC - 0.5));
     dPdT_barK = Math.max(0.02, satPlus.P_bar - satMinus.P_bar);
   }
 
@@ -203,7 +250,10 @@ export function sizeRefrigerationPipe(input: PipeSizingInput): PipeSizingOutput 
     const area = (Math.PI * D * D) / 4;
     const velocityMS = massFlowKgS / (Math.max(0.01, rho) * area);
     const reynolds = (rho * velocityMS * D) / Math.max(1e-7, mu);
-    const f = frictionFactorHaaland(reynolds, roughnessM / D);
+    const f =
+      Number.isFinite(reynolds) && reynolds > 0
+        ? frictionFactorHaaland(reynolds, roughnessM / D)
+        : Number.NaN;
 
     const dpPa = f * (equivalentLengthM / D) * 0.5 * rho * velocityMS * velocityMS;
     const pressureDropBar = dpPa / 1e5;
@@ -212,6 +262,14 @@ export function sizeRefrigerationPipe(input: PipeSizingInput): PipeSizingOutput 
 
     const failedCriteria: string[] = [];
     const cautions: string[] = [];
+
+    if (!Number.isFinite(reynolds) || reynolds <= 0) {
+      failedCriteria.push('Escoamento inválido (Re <= 0); verifique vazão e propriedades.');
+    } else if (reynolds > 2300 && reynolds < 4000) {
+      cautions.push(
+        `Região de transição laminar-turbulento (Re = ${Math.round(reynolds)}): correlação de Haaland usada como aproximação.`
+      );
+    }
 
     if (deltaTSatK > maxDeltaTK) {
       failedCriteria.push(
@@ -286,7 +344,7 @@ export function sizeRefrigerationPipe(input: PipeSizingInput): PipeSizingOutput 
           fullLoadVelocityMS: velocityMS,
           partLoadVelocityMS,
           status: 'ok',
-          note: `Arraste assegurado até ${minPartLoadPct}% de carga.`,
+          note: `Atende ao critério preliminar de velocidade até ${minPartLoadPct}% de carga.`,
         };
       }
     } else {
@@ -313,7 +371,7 @@ export function sizeRefrigerationPipe(input: PipeSizingInput): PipeSizingOutput 
 
     let verdict: PipeVerdict = 'approved';
     let legacyStatus: PipeCandidateResult['status'] = 'acceptable';
-    let note = 'Atende integralmente aos critérios de perda de carga, velocidade e retorno de óleo';
+    let note = 'Atende aos critérios preliminares de perda de carga, velocidade e retorno de óleo';
 
     if (failedCriteria.length > 0) {
       verdict = 'rejected';
@@ -355,7 +413,7 @@ export function sizeRefrigerationPipe(input: PipeSizingInput): PipeSizingOutput 
         ...c,
         isRecommended: true,
         status: 'recommended' as const,
-        note: 'Menor bitola aprovada em todos os critérios (ΔT_{sat}, velocidade e retorno de óleo)',
+        note: 'Menor bitola que atende aos critérios preliminares (ΔT_{sat}, velocidade e retorno de óleo)',
       };
     }
     return c;
@@ -366,12 +424,12 @@ export function sizeRefrigerationPipe(input: PipeSizingInput): PipeSizingOutput 
 
   let recommendationMessage: string;
   if (recommended) {
-    recommendationMessage = `Bitola recomendada: ${recommended.pipe.label} — atende ΔT_{sat} ≤ ${maxDeltaTK.toFixed(1)} K, velocidade admissível e retorno de óleo.`;
+    recommendationMessage = `Recomendação preliminar: ${recommended.pipe.label} — atende aos critérios preliminares de ΔT_{sat} ≤ ${maxDeltaTK.toFixed(1)} K, velocidade admissível e retorno de óleo.`;
   } else if (conditionalCount > 0) {
-    recommendationMessage = `Nenhuma bitola obteve aprovação plena sem ressalvas: há ${conditionalCount} opção(ões) condicional(is) na tabela (ex.: necessidade de duplo riser em carga parcial ou velocidade reduzida na linha de líquido).`;
+    recommendationMessage = `Nenhuma bitola atendeu plenamente sem ressalvas: há ${conditionalCount} opção(ões) condicional(is) na tabela (ex.: necessidade de duplo riser em carga parcial ou velocidade reduzida na linha de líquido).`;
   } else {
     recommendationMessage =
-      'Nenhuma bitola do catálogo selecionado atende simultaneamente aos critérios de perda de carga, velocidade máxima e retorno de óleo. Revise a capacidade por circuito, reduza o comprimento equivalente, divida em ramais paralelos ou altere o material/faixa de ΔT_{sat}.';
+      'Nenhuma bitola do catálogo selecionado atende simultaneamente aos critérios preliminares de perda de carga, velocidade máxima e retorno de óleo. Revise a capacidade por circuito, reduza o comprimento equivalente, divida em ramais paralelos ou altere o material/faixa de ΔT_{sat}.';
   }
 
   return {

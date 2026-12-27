@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, Info, Minus, Plus, XCircle } from 'lucide-react';
 import { AdwHintButton, DidacticHint, SciText } from './MathText';
@@ -77,17 +77,24 @@ export const AdwPreferencesGroup: React.FC<{
   );
 };
 
+export interface AdwSelectOption {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
 export const AdwSelect: React.FC<{
   id?: string;
   ariaLabel?: string;
   value: string;
   onChange: (value: string) => void;
-  options: Array<{ value: string; label: string }>;
+  options: AdwSelectOption[];
   maxWidthClass?: string;
   align?: 'left' | 'right';
 }> = ({ id, ariaLabel, value, onChange, options, maxWidthClass = '', align = 'left' }) => {
   const [open, setOpen] = useState(false);
   const [hoveredIdx, setHoveredIdx] = useState<number>(-1);
+  const [kbdActiveIdx, setKbdActiveIdx] = useState<number>(-1);
   const [coords, setCoords] = useState<{
     top: number;
     left: number;
@@ -97,11 +104,38 @@ export const AdwSelect: React.FC<{
 
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const wasOpenRef = useRef(false);
+  const activeIdxRef = useRef<number>(-1);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const selectedIdx = options.findIndex((o) => o.value === value);
   const selectedOption = selectedIdx >= 0 ? options[selectedIdx] : options[0];
 
-  const updatePosition = () => {
+  const findNextEnabled = useCallback(
+    (start: number, step: 1 | -1): number => {
+      const count = options.length;
+      if (count === 0) return -1;
+      for (let i = 0; i < count; i++) {
+        const idx = (start + step * i + count * 2) % count;
+        if (!options[idx]?.disabled) return idx;
+      }
+      return -1;
+    },
+    [options]
+  );
+
+  const findFirstEnabled = useCallback((): number => {
+    return options.findIndex((o) => !o.disabled);
+  }, [options]);
+
+  const findLastEnabled = useCallback((): number => {
+    for (let i = options.length - 1; i >= 0; i--) {
+      if (!options[i]?.disabled) return i;
+    }
+    return -1;
+  }, [options]);
+
+  const updatePosition = useCallback(() => {
     const btn = triggerRef.current;
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
@@ -124,12 +158,40 @@ export const AdwSelect: React.FC<{
     if (left < 8) left = 8;
 
     setCoords({ top, left, minWidth: minW, maxHeight });
-  };
+  }, [align, options.length]);
+
+  useEffect(() => {
+    activeIdxRef.current = kbdActiveIdx >= 0 ? kbdActiveIdx : hoveredIdx;
+  }, [hoveredIdx, kbdActiveIdx]);
+
+  // Reset position and initial highlighted item strictly on closed -> open transition
+  useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      updatePosition();
+      const initial =
+        selectedIdx >= 0 && !options[selectedIdx]?.disabled ? selectedIdx : findFirstEnabled();
+      setHoveredIdx(-1);
+      setKbdActiveIdx(initial);
+      activeIdxRef.current = initial;
+      requestAnimationFrame(() => {
+        if (initial >= 0) {
+          optionRefs.current[initial]?.scrollIntoView({ block: 'nearest' });
+        }
+      });
+    } else if (!open && wasOpenRef.current) {
+      setHoveredIdx(-1);
+      setKbdActiveIdx(-1);
+    }
+    wasOpenRef.current = open;
+  }, [open, selectedIdx, options, findFirstEnabled, updatePosition]);
+
+  useEffect(() => {
+    if (!open || kbdActiveIdx < 0) return;
+    optionRefs.current[kbdActiveIdx]?.scrollIntoView({ block: 'nearest' });
+  }, [open, kbdActiveIdx]);
 
   useEffect(() => {
     if (!open) return;
-    updatePosition();
-    setHoveredIdx(selectedIdx >= 0 ? selectedIdx : 0);
 
     const onPointerDown = (e: PointerEvent) => {
       const t = e.target as Node;
@@ -137,23 +199,42 @@ export const AdwSelect: React.FC<{
       setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      const count = options.length;
+      if (count === 0) return;
       if (e.key === 'Escape') {
+        e.preventDefault();
         setOpen(false);
         triggerRef.current?.focus();
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setHoveredIdx((prev) => (prev + 1) % Math.max(1, options.length));
+        const base = activeIdxRef.current >= 0 ? (activeIdxRef.current + 1) % count : 0;
+        const next = findNextEnabled(base, 1);
+        setKbdActiveIdx(next);
+        setHoveredIdx(-1);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setHoveredIdx((prev) => (prev - 1 + Math.max(1, options.length)) % Math.max(1, options.length));
+        const base =
+          activeIdxRef.current >= 0 ? (activeIdxRef.current - 1 + count) % count : count - 1;
+        const next = findNextEnabled(base, -1);
+        setKbdActiveIdx(next);
+        setHoveredIdx(-1);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setKbdActiveIdx(findFirstEnabled());
+        setHoveredIdx(-1);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setKbdActiveIdx(findLastEnabled());
+        setHoveredIdx(-1);
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        const idx = hoveredIdx >= 0 ? hoveredIdx : selectedIdx;
-        if (options[idx]) {
-          onChange(options[idx].value);
+        const idx = activeIdxRef.current >= 0 ? activeIdxRef.current : selectedIdx;
+        const chosen = options[idx];
+        if (chosen && !chosen.disabled) {
+          onChange(chosen.value);
+          setOpen(false);
+          triggerRef.current?.focus();
         }
-        setOpen(false);
-        triggerRef.current?.focus();
       }
     };
     const onScrollOrResize = (e: Event) => {
@@ -171,7 +252,10 @@ export const AdwSelect: React.FC<{
       window.removeEventListener('resize', onScrollOrResize);
       window.removeEventListener('scroll', onScrollOrResize, true);
     };
-  }, [open, options.length, hoveredIdx, selectedIdx]);
+  }, [open, options, selectedIdx, onChange, findNextEnabled, findFirstEnabled, findLastEnabled, updatePosition]);
+
+  const activeOptionId =
+    open && kbdActiveIdx >= 0 && id ? `${id}-opt-${kbdActiveIdx}` : undefined;
 
   return (
     <>
@@ -182,6 +266,7 @@ export const AdwSelect: React.FC<{
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-activedescendant={activeOptionId}
         onClick={() => setOpen((v) => !v)}
         className={`adw-input-inline inline-flex items-center justify-between gap-2 text-left font-medium cursor-pointer ${maxWidthClass}`}
         style={{
@@ -204,6 +289,7 @@ export const AdwSelect: React.FC<{
             role="listbox"
             aria-label={ariaLabel}
             className="fixed z-[9999] overflow-y-auto rounded-xl p-1"
+            onMouseLeave={() => setHoveredIdx(-1)}
             style={{
               top: coords.top,
               left: coords.left,
@@ -218,28 +304,40 @@ export const AdwSelect: React.FC<{
             {options.map((opt, idx) => {
               const isSelected = opt.value === value;
               const isHovered = idx === hoveredIdx;
+              const isKbdActive = idx === kbdActiveIdx;
+              const isDisabled = Boolean(opt.disabled);
               return (
                 <button
                   key={opt.value}
+                  id={id ? `${id}-opt-${idx}` : undefined}
+                  ref={(el) => {
+                    optionRefs.current[idx] = el;
+                  }}
                   type="button"
                   role="option"
+                  disabled={isDisabled}
                   aria-selected={isSelected}
-                  onMouseEnter={() => setHoveredIdx(idx)}
+                  aria-disabled={isDisabled ? 'true' : undefined}
+                  data-selected={isSelected ? 'true' : 'false'}
+                  data-hovered={isHovered ? 'true' : 'false'}
+                  data-kbd-active={isKbdActive ? 'true' : 'false'}
+                  onPointerMove={() => {
+                    if (isDisabled) return;
+                    if (hoveredIdx !== idx) setHoveredIdx(idx);
+                    if (kbdActiveIdx !== -1) setKbdActiveIdx(-1);
+                  }}
+                  onMouseEnter={() => {
+                    if (isDisabled) return;
+                    setHoveredIdx(idx);
+                    setKbdActiveIdx(-1);
+                  }}
                   onClick={() => {
+                    if (isDisabled) return;
                     onChange(opt.value);
                     setOpen(false);
                     triggerRef.current?.focus();
                   }}
-                  className="flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors"
-                  style={{
-                    backgroundColor: isSelected
-                      ? 'var(--adw-accent)'
-                      : isHovered
-                        ? 'var(--adw-card-hover)'
-                        : 'transparent',
-                    color: isSelected ? '#ffffff' : 'var(--adw-fg)',
-                    fontWeight: isSelected ? 600 : 400,
-                  }}
+                  className="adw-select-option flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] cursor-pointer"
                 >
                   <span className="truncate">{opt.label}</span>
                   {isSelected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
@@ -543,39 +641,88 @@ export const AdwSliderRow: React.FC<{
   min: number;
   max: number;
   step?: number;
+  disabled?: boolean;
+  allowNumericInput?: boolean;
+  unit?: string;
   onChange: (value: number) => void;
-}> = ({ id, label, hint, valueLabel, value, min, max, step = 1, onChange }) => (
-  <div className="px-3.5 py-2.5">
-    <div className="mb-1.5 flex items-center justify-between gap-2">
-      <div className="flex items-center gap-1.5">
-        <label
-          htmlFor={id}
-          className="text-[13px] font-medium leading-tight"
-          style={{ color: 'var(--adw-fg)' }}
-        >
-          {label}
-        </label>
-        {hint && <AdwHintButton hint={hint} />}
+}> = ({
+  id,
+  label,
+  hint,
+  valueLabel,
+  value,
+  min,
+  max,
+  step = 1,
+  disabled = false,
+  allowNumericInput = false,
+  unit,
+  onChange,
+}) => {
+  const span = max - min;
+  const pct = span > 0 ? Math.max(0, Math.min(100, ((value - min) / span) * 100)) : 0;
+
+  return (
+    <div className={`px-3.5 py-2.5 ${disabled ? 'opacity-55' : ''}`}>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <label
+            htmlFor={id}
+            className="text-[13px] font-medium leading-tight"
+            style={{ color: 'var(--adw-fg)' }}
+          >
+            {label}
+          </label>
+          {hint && <AdwHintButton hint={hint} />}
+        </div>
+        {allowNumericInput && !disabled ? (
+          <div className="flex items-center gap-1">
+            <input
+              type="number"
+              aria-label={typeof label === 'string' ? `${label} (valor)` : 'Valor numérico'}
+              min={min}
+              max={max}
+              step={step}
+              value={Number.isFinite(value) ? value : min}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                if (Number.isFinite(next)) {
+                  onChange(Math.max(min, Math.min(max, next)));
+                }
+              }}
+              className="adw-input-inline w-16 px-1.5 py-0.5 text-right font-mono text-[11.5px] font-semibold tabular-nums"
+              style={{ color: 'var(--adw-accent-text)' }}
+            />
+            {unit && (
+              <span className="font-mono text-[11px]" style={{ color: 'var(--adw-fg-muted)' }}>
+                {unit}
+              </span>
+            )}
+          </div>
+        ) : (
+          <span
+            className="font-mono text-[12px] font-semibold tabular-nums"
+            style={{ color: 'var(--adw-accent-text)' }}
+          >
+            {valueLabel}
+          </span>
+        )}
       </div>
-      <span
-        className="font-mono text-[12px] font-semibold tabular-nums"
-        style={{ color: 'var(--adw-accent-text)' }}
-      >
-        {valueLabel}
-      </span>
+      <input
+        id={id}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="adw-scale w-full"
+        style={{ ['--slider-pct' as string]: `${pct}%` }}
+      />
     </div>
-    <input
-      id={id}
-      type="range"
-      min={min}
-      max={max}
-      step={step}
-      value={value}
-      onChange={(e) => onChange(Number(e.target.value))}
-      className="adw-scale w-full"
-    />
-  </div>
-);
+  );
+};
 
 export const AdwSwitchRow: React.FC<{
   id: string;

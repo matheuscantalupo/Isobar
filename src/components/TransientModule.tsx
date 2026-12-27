@@ -9,6 +9,7 @@ import { useEngineering } from '../context/EngineeringContext';
 import { convertDeltaTFromK, convertTempFromC, downloadCsvFile } from '../thermo/units';
 import { Sym } from './MathText';
 import {
+  AdwBanner,
   AdwComboRow,
   AdwMetricTile,
   AdwPreferencesGroup,
@@ -124,6 +125,11 @@ export const TransientModule: React.FC = () => {
       </aside>
 
       <div className="min-w-0 flex-1 space-y-4">
+        <AdwBanner tone={out.convergence.converged ? 'success' : 'warning'}>
+          Convergência numérica (Δt = {out.convergence.stepMinutesUsed} min vs. {out.convergence.comparedStepMinutes} min): Δmáx ar = {out.convergence.maxRoomTempDiffK.toFixed(3)} K · Δmáx produto = {out.convergence.maxProductTempDiffK.toFixed(3)} K
+          {out.convergence.timeToTargetRoomDiffH !== null ? ` · Δt_ar = ${out.convergence.timeToTargetRoomDiffH.toFixed(2)} h` : ''}
+          {out.convergence.timeToTargetDiffH !== null ? ` · Δt_prod = ${out.convergence.timeToTargetDiffH.toFixed(2)} h` : ''}.
+        </AdwBanner>
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <AdwMetricTile
             label="Pull-Down da Câmara"
@@ -133,7 +139,7 @@ export const TransientModule: React.FC = () => {
           <AdwMetricTile
             label="Resfriamento do Produto"
             value={out.timeToTargetProductHours !== null ? `${out.timeToTargetProductHours.toFixed(1)} h` : `> ${deferredInput.durationHours} h`}
-            detail={`Até ${convertTempFromC(deferredInput.targetRoomTempC + 1, unitSystem).value.toFixed(0)} ${tUnit}`}
+            detail={`Até ${convertTempFromC(out.targetProductTempCUsed, unitSystem).value.toFixed(0)} ${tUnit}`}
           />
           <AdwMetricTile
             highlight

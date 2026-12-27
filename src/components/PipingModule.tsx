@@ -72,10 +72,16 @@ export const PipingModule: React.FC = () => {
   const deferredRiserId = useDeferredValue(riserPipeIdMm);
   const deferredMinPart = useDeferredValue(minPartLoadPct);
 
-  const output = useMemo(
-    () => (subMode === 'sizing' ? sizeRefrigerationPipe(deferredInput) : null),
-    [subMode, deferredInput, coolpropTick]
-  );
+  const sizingState = useMemo(() => {
+    if (subMode !== 'sizing') return { output: null, error: null as string | null };
+    try {
+      return { output: sizeRefrigerationPipe(deferredInput), error: null as string | null };
+    } catch (err) {
+      return { output: null, error: err instanceof Error ? err.message : String(err) };
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
+  }, [subMode, deferredInput, coolpropTick]);
+  const output = sizingState.output;
   const riserCheck = useMemo(
     () =>
       subMode === 'riser'
@@ -89,6 +95,7 @@ export const PipingModule: React.FC = () => {
             tCondC: deferredInput.tCondC,
           })
         : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
     [subMode, deferredInput, deferredRiserId, deferredMinPart, coolpropTick]
   );
 
@@ -127,9 +134,9 @@ export const PipingModule: React.FC = () => {
         convertDeltaPFromBar(c.pressureDropBar, unitSystem, siPressureUnit).value.toFixed(dpDecimals),
         convertDeltaTFromK(c.deltaTSatK, unitSystem).value.toFixed(2),
         c.isRecommended
-          ? 'RECOMENDADO'
+          ? 'RECOMENDACAO PRELIMINAR'
           : c.verdict === 'approved'
-            ? 'APROVADO'
+            ? 'ATENDE AOS CRITERIOS PRELIMINARES'
             : c.verdict === 'conditional'
               ? 'CONDICIONAL'
               : 'REPROVADO',
@@ -420,7 +427,7 @@ export const PipingModule: React.FC = () => {
                       Matriz Comparativa de Bitolas Nominais
                     </h3>
                     <p className="text-[11px]" style={{ color: 'var(--adw-fg-muted)' }}>
-                      Diferenciação estrita: Aprovado (todos os critérios), Condicional (atenção operacional) e Reprovado (critérios listados).
+                      Classificação preliminar: Atende aos critérios preliminares, Condicional (atenção operacional) ou Reprovado (critérios listados).
                     </p>
                   </div>
                   <button
@@ -469,9 +476,9 @@ export const PipingModule: React.FC = () => {
                               : 'var(--adw-error)';
 
                         const statusBadge = isRec
-                          ? 'Recomendado (Aprovado)'
+                          ? 'Recomendação Preliminar'
                           : c.verdict === 'approved'
-                            ? 'Aprovado'
+                            ? 'Atende aos critérios preliminares'
                             : c.verdict === 'conditional'
                               ? 'Condicional'
                               : 'Reprovado';
@@ -565,47 +572,107 @@ export const PipingModule: React.FC = () => {
           ) : (
             riserCheck && (
               <>
-                <AdwBanner
-                  tone={
-                    !riserCheck.fullLoadOk
-                      ? 'error'
-                      : riserCheck.requiresDoubleRiser
-                        ? 'warning'
-                        : 'success'
-                  }
-                >
-                  {riserCheck.recommendation}
-                </AdwBanner>
+                {!riserCheck.valid && riserCheck.errors.length > 0 && (
+                  <AdwBanner tone="error">{riserCheck.errors.join(' ')}</AdwBanner>
+                )}
+                {riserCheck.warnings.length > 0 && (
+                  <AdwBanner tone="warning">{riserCheck.warnings.join(' ')}</AdwBanner>
+                )}
+                {riserCheck.valid && (
+                  <AdwBanner
+                    tone={
+                      riserCheck.fullLoadOk === false
+                        ? 'error'
+                        : riserCheck.requiresDoubleRiser
+                          ? 'warning'
+                          : 'success'
+                    }
+                  >
+                    {riserCheck.recommendation}
+                  </AdwBanner>
+                )}
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <AdwMetricTile
-                    highlight={riserCheck.fullLoadOk}
+                    highlight={riserCheck.fullLoadOk === true}
                     label="Velocidade a 100% Carga"
-                    value={convertVelocityFromMS(riserCheck.fullLoadVelocityMS, unitSystem).value.toFixed(
-                      unitSystem === 'IP' ? 0 : 2
-                    )}
-                    unit={convertVelocityFromMS(riserCheck.fullLoadVelocityMS, unitSystem).unit}
-                    detail={riserCheck.fullLoadOk ? 'Arraste OK em carga plena' : 'Abaixo do mínimo vertical'}
+                    value={
+                      riserCheck.fullLoadVelocityMS !== null
+                        ? convertVelocityFromMS(riserCheck.fullLoadVelocityMS, unitSystem).value.toFixed(
+                            unitSystem === 'IP' ? 0 : 2
+                          )
+                        : 'N/D'
+                    }
+                    unit={
+                      riserCheck.fullLoadVelocityMS !== null
+                        ? convertVelocityFromMS(riserCheck.fullLoadVelocityMS, unitSystem).unit
+                        : undefined
+                    }
+                    detail={
+                      !riserCheck.valid
+                        ? 'Não avaliado'
+                        : riserCheck.fullLoadOk
+                          ? 'Atende critério preliminar (100%)'
+                          : 'Abaixo do critério preliminar'
+                    }
                   />
                   <AdwMetricTile
                     label={`Velocidade a ${minPartLoadPct}% Carga`}
-                    value={convertVelocityFromMS(riserCheck.partLoadVelocityMS, unitSystem).value.toFixed(
-                      unitSystem === 'IP' ? 0 : 2
-                    )}
-                    unit={convertVelocityFromMS(riserCheck.partLoadVelocityMS, unitSystem).unit}
-                    detail={riserCheck.partLoadOk ? 'Arraste OK em carga parcial' : 'Requer duplo riser / sifão'}
+                    value={
+                      riserCheck.partLoadVelocityMS !== null
+                        ? convertVelocityFromMS(riserCheck.partLoadVelocityMS, unitSystem).value.toFixed(
+                            unitSystem === 'IP' ? 0 : 2
+                          )
+                        : 'N/D'
+                    }
+                    unit={
+                      riserCheck.partLoadVelocityMS !== null
+                        ? convertVelocityFromMS(riserCheck.partLoadVelocityMS, unitSystem).unit
+                        : undefined
+                    }
+                    detail={
+                      !riserCheck.valid
+                        ? 'Não avaliado'
+                        : riserCheck.partLoadOk
+                          ? 'Atende critério preliminar (parcial)'
+                          : 'Avaliar duplo riser / sifão'
+                    }
                   />
                   <AdwMetricTile
                     label="Critério Mínimo Vertical"
-                    value={convertVelocityFromMS(riserCheck.minRequiredVelocityMS, unitSystem).value.toFixed(
-                      unitSystem === 'IP' ? 0 : 2
-                    )}
-                    unit={convertVelocityFromMS(riserCheck.minRequiredVelocityMS, unitSystem).unit}
+                    value={
+                      riserCheck.minRequiredVelocityMS !== null
+                        ? convertVelocityFromMS(riserCheck.minRequiredVelocityMS, unitSystem).value.toFixed(
+                            unitSystem === 'IP' ? 0 : 2
+                          )
+                        : 'N/D'
+                    }
+                    unit={
+                      riserCheck.minRequiredVelocityMS !== null
+                        ? convertVelocityFromMS(riserCheck.minRequiredVelocityMS, unitSystem).unit
+                        : undefined
+                    }
                     detail={`DI = ${convertDiameterFromMm(riserPipeIdMm, unitSystem).value.toFixed(2)} ${convertDiameterFromMm(riserPipeIdMm, unitSystem).unit} · ${input.lineType === 'discharge' ? 'Descarga' : 'Sucção'}`}
                   />
                 </div>
+
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <AdwPreferencesGroup title="Hipóteses do Critério Preliminar">
+                    {riserCheck.hypotheses.map((h, i) => (
+                      <AdwActionRow key={i} title={<SciText text={h} />} />
+                    ))}
+                  </AdwPreferencesGroup>
+                  <AdwPreferencesGroup title="Limitações &amp; Domínio">
+                    {riserCheck.limitations.map((l, i) => (
+                      <AdwActionRow key={i} title={<SciText text={l} />} />
+                    ))}
+                  </AdwPreferencesGroup>
+                </div>
               </>
             )
+          )}
+          {subMode === 'sizing' && !output && sizingState.error && (
+            <AdwBanner tone="error">{sizingState.error}</AdwBanner>
           )}
         </div>
       </div>

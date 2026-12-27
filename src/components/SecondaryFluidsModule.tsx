@@ -156,14 +156,24 @@ export const SecondaryFluidsModule: React.FC = () => {
       </aside>
 
       <div className="min-w-0 flex-1 space-y-4">
+        <AdwBanner tone="info">
+          <strong>Modelo aproximado — correlação polinomial:</strong> propriedades calculadas por polinômios paramétricos inspirados em Melinder/ASHRAE (não equação de estado Helmholtz).
+        </AdwBanner>
         {props.isFrozen && (
           <AdwBanner tone="error">
             Atenção: temperatura ({convertTempFromC(deferredInput.temperatureC, unitSystem).value.toFixed(1)} {tUnit}) igual ou inferior ao ponto de congelamento (
             {convertTempFromC(props.freezingPointC, unitSystem).value.toFixed(1)} {tUnit}). Aumente a concentração da solução.
           </AdwBanner>
         )}
-        {props.outOfRange && props.rangeWarnings.length > 0 && (
-          <AdwBanner tone="warning">{props.rangeWarnings.join(' ')}</AdwBanner>
+        {(!props.valid || props.outOfRange) && !props.isFrozen && (
+          <AdwBanner tone="warning">
+            <strong>Fora da faixa validada / condição inválida:</strong>{' '}
+            {props.rangeWarnings.join(' ')}
+            {props.effectiveConcentrationPct !== deferredInput.concentrationPct &&
+              ` (concentração efetiva: ${props.effectiveConcentrationPct.toFixed(1)}%)`}
+            {props.effectiveTemperatureC !== deferredInput.temperatureC &&
+              ` (temperatura efetiva: ${props.effectiveTemperatureC.toFixed(1)} °C)`}
+          </AdwBanner>
         )}
 
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -201,12 +211,24 @@ export const SecondaryFluidsModule: React.FC = () => {
           <AdwMetricTile
             label="Perda de Carga"
             value={
-              unitSystem === 'IP'
-                ? (props.pressureDropKPaPerM * 4.4218).toFixed(2)
-                : props.pressureDropKPaPerM.toFixed(2)
+              props.pressureDropKPaPerM !== null
+                ? unitSystem === 'IP'
+                  ? (props.pressureDropKPaPerM * 4.4218).toFixed(2)
+                  : props.pressureDropKPaPerM.toFixed(2)
+                : 'N/D'
             }
-            unit={unitSystem === 'IP' ? 'psi/100ft' : 'kPa/m'}
-            detail={`v = ${convertVelocityFromMS(props.velocityMS, unitSystem).value.toFixed(unitSystem === 'IP' ? 0 : 2)} ${convertVelocityFromMS(props.velocityMS, unitSystem).unit} · ${props.regime}`}
+            unit={
+              props.pressureDropKPaPerM !== null
+                ? unitSystem === 'IP'
+                  ? 'psi/100ft'
+                  : 'kPa/m'
+                : undefined
+            }
+            detail={
+              props.velocityMS !== null
+                ? `v = ${convertVelocityFromMS(props.velocityMS, unitSystem).value.toFixed(unitSystem === 'IP' ? 0 : 2)} ${convertVelocityFromMS(props.velocityMS, unitSystem).unit} · ${props.regime}`
+                : `Escoamento indisponível · ${props.regime}`
+            }
           />
         </div>
 
@@ -216,7 +238,10 @@ export const SecondaryFluidsModule: React.FC = () => {
             style={{ borderBottom: '1px solid var(--adw-hairline)' }}
           >
             <span className="text-[12.5px] font-semibold" style={{ color: 'var(--adw-fg)' }}>
-              Curva Térmica vs. Temperatura — {spec.name}
+              Curva Térmica vs. Temperatura — {spec.name}{' '}
+              <span className="font-normal text-[11px]" style={{ color: 'var(--adw-fg-muted)' }}>
+                (correlação polinomial)
+              </span>
             </span>
             <AdwViewSwitcher
               value={metric}

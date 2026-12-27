@@ -114,16 +114,22 @@ export const AuxiliaryModule: React.FC = () => {
 
   const valveOut = useMemo(
     () => (subTab === 'valve' ? sizeExpansionValve(dValve) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
     [subTab, dValve, coolpropTick]
   );
   const chargeOut = useMemo(
     () => (subTab === 'charge' ? estimateRefrigerantCharge(dCharge) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
     [subTab, dCharge, coolpropTick]
   );
-  const convRows = useMemo(
-    () => (subTab === 'units' ? convertEngineeringUnits(unitCat, fromUnit, unitValue) : []),
-    [subTab, unitCat, fromUnit, unitValue]
-  );
+  const convState = useMemo(() => {
+    if (subTab !== 'units') return { rows: [], error: null as string | null };
+    try {
+      return { rows: convertEngineeringUnits(unitCat, fromUnit, unitValue), error: null as string | null };
+    } catch (err) {
+      return { rows: [], error: err instanceof Error ? err.message : String(err) };
+    }
+  }, [subTab, unitCat, fromUnit, unitValue]);
 
   return (
     <div className="space-y-5">
@@ -233,61 +239,93 @@ export const AuxiliaryModule: React.FC = () => {
           </aside>
 
           <div className="min-w-0 flex-1 space-y-4">
+            {!valveOut.valid && valveOut.errors.length > 0 && (
+              <AdwBanner tone="error">{valveOut.errors.join(' ')}</AdwBanner>
+            )}
             {valveOut.warnings.length > 0 && (
               <AdwBanner tone="warning">{valveOut.warnings.join(' ')}</AdwBanner>
             )}
 
             <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
               <AdwMetricTile
-                highlight
+                highlight={valveOut.valid}
                 label={
                   <span>
                     Coeficiente <Sym base="K" sub="v" /> Requerido
                   </span>
                 }
-                value={valveOut.kvFactorM3H.toFixed(3)}
-                unit="m³/h"
+                value={valveOut.kvFactorM3H !== null ? valveOut.kvFactorM3H.toFixed(3) : 'N/D'}
+                unit={valveOut.kvFactorM3H !== null ? 'm³/h' : undefined}
                 detail={
                   <span>
-                    <Sym base="C" sub="v" /> = {valveOut.cvFactorGPM.toFixed(3)} GPM
+                    <Sym base="C" sub="v" /> ={' '}
+                    {valveOut.cvFactorGPM !== null ? `${valveOut.cvFactorGPM.toFixed(3)} GPM` : 'N/D'}
                   </span>
                 }
               />
               <AdwMetricTile
                 label="ΔP Líquido na Válvula"
-                value={convertDeltaPFromBar(valveOut.netDeltaPBar, unitSystem, siPressureUnit).value.toFixed(
-                  unitSystem === 'SI' && siPressureUnit === 'kPa' ? 0 : 2
-                )}
-                unit={convertDeltaPFromBar(valveOut.netDeltaPBar, unitSystem, siPressureUnit).unit}
+                value={
+                  valveOut.netDeltaPBar !== null
+                    ? convertDeltaPFromBar(valveOut.netDeltaPBar, unitSystem, siPressureUnit).value.toFixed(
+                        unitSystem === 'SI' && siPressureUnit === 'kPa' ? 0 : 2
+                      )
+                    : 'N/D'
+                }
+                unit={
+                  valveOut.netDeltaPBar !== null
+                    ? convertDeltaPFromBar(valveOut.netDeltaPBar, unitSystem, siPressureUnit).unit
+                    : undefined
+                }
                 detail={
-                  <span>
-                    <Sym base="P" sub="cond" />{' '}
-                    {convertPressureFromBar(valveOut.pCondBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(
-                      unitSystem === 'SI' && siPressureUnit === 'kPa' ? 0 : 2
-                    )}{' '}
-                    → <Sym base="P" sub="evap" />{' '}
-                    {convertPressureFromBar(valveOut.pEvapBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(
-                      unitSystem === 'SI' && siPressureUnit === 'kPa' ? 0 : 2
-                    )}{' '}
-                    {convertPressureFromBar(valveOut.pEvapBar, unitSystem, pressureBasis, siPressureUnit).unit}
-                  </span>
+                  valveOut.pCondBar !== null && valveOut.pEvapBar !== null ? (
+                    <span>
+                      <Sym base="P" sub={valveOut.isTranscritical ? 'gc' : 'cond'} />{' '}
+                      {convertPressureFromBar(valveOut.pCondBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(
+                        unitSystem === 'SI' && siPressureUnit === 'kPa' ? 0 : 2
+                      )}{' '}
+                      → <Sym base="P" sub="evap" />{' '}
+                      {convertPressureFromBar(valveOut.pEvapBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(
+                        unitSystem === 'SI' && siPressureUnit === 'kPa' ? 0 : 2
+                      )}{' '}
+                      {convertPressureFromBar(valveOut.pEvapBar, unitSystem, pressureBasis, siPressureUnit).unit}
+                    </span>
+                  ) : (
+                    'Pressões indisponíveis'
+                  )
                 }
               />
               <AdwMetricTile
                 label="Vazão Mássica"
-                value={convertMassFlowFromKgH(valveOut.massFlowKgH, unitSystem).value.toFixed(1)}
-                unit={unitSystem === 'IP' ? 'lb/h' : 'kg/h'}
+                value={
+                  valveOut.massFlowKgH !== null
+                    ? convertMassFlowFromKgH(valveOut.massFlowKgH, unitSystem).value.toFixed(1)
+                    : 'N/D'
+                }
+                unit={valveOut.massFlowKgH !== null ? (unitSystem === 'IP' ? 'lb/h' : 'kg/h') : undefined}
                 detail={
                   <span>
-                    <Sym base="ρ" sub="líq" /> = {(unitSystem === 'IP' ? valveOut.liquidDensityKgM3 * 0.062428 : valveOut.liquidDensityKgM3).toFixed(unitSystem === 'IP' ? 1 : 0)}{' '}
-                    {unitSystem === 'IP' ? 'lb/ft³' : 'kg/m³'}
+                    <Sym base="ρ" sub="líq" /> ={' '}
+                    {valveOut.liquidDensityKgM3 !== null
+                      ? `${(unitSystem === 'IP' ? valveOut.liquidDensityKgM3 * 0.062428 : valveOut.liquidDensityKgM3).toFixed(unitSystem === 'IP' ? 1 : 0)} ${unitSystem === 'IP' ? 'lb/ft³' : 'kg/m³'}`
+                      : 'N/D'}
                   </span>
                 }
               />
               <AdwMetricTile
                 label="Flash Gas Após Orifício"
-                value={`${valveOut.inletQualityAfterExpansionPct.toFixed(1)}%`}
-                detail={valveOut.flashGasRisk ? 'Atenção: flash prévio' : 'Coluna líquida íntegra'}
+                value={
+                  valveOut.inletQualityAfterExpansionPct !== null
+                    ? `${valveOut.inletQualityAfterExpansionPct.toFixed(1)}%`
+                    : 'N/D'
+                }
+                detail={
+                  !valveOut.valid
+                    ? 'Não avaliado'
+                    : valveOut.flashGasRisk
+                      ? 'Atenção: flash prévio'
+                      : 'Coluna líquida íntegra'
+                }
               />
             </div>
           </div>
@@ -329,8 +367,8 @@ export const AuxiliaryModule: React.FC = () => {
                 id="chg-rec"
                 label="Reservatório de Líquido"
                 hint={{
-                  title: 'Critério de segurança de 80%',
-                  body: 'Por norma (EN 378 / ASHRAE 15), um reservatório deve comportar toda a carga em pump-down sem ultrapassar 80% do volume interno à temperatura máxima ambiente.',
+                  title: 'Fração de referência preliminar (80%)',
+                  body: 'Valor preliminar de engenharia baseado na temperatura máxima de armazenamento líquido informada. Confirme o limite aplicável segundo ASHRAE 15, EN 378, PED/NR-13 e pressão de ajuste da válvula de alívio.',
                 }}
                 unit="L"
                 step={5}
@@ -338,6 +376,16 @@ export const AuxiliaryModule: React.FC = () => {
                 max={5000}
                 value={chargeInput.receiverVolumeLiters}
                 onChange={(v) => setChargeInput((p) => ({ ...p, receiverVolumeLiters: v }))}
+              />
+              <AdwUnitSpinRow
+                id="chg-tmax"
+                quantity="temp"
+                label="T Máx. Armazenamento Líq."
+                step={1}
+                min={0}
+                max={65}
+                value={chargeInput.maxStorageTempC ?? chargeInput.tCondC}
+                onChange={(v) => setChargeInput((p) => ({ ...p, maxStorageTempC: v }))}
               />
             </AdwPreferencesGroup>
 
@@ -386,46 +434,132 @@ export const AuxiliaryModule: React.FC = () => {
           </aside>
 
           <div className="min-w-0 flex-1 space-y-4">
-            <AdwBanner tone={chargeOut.receiverCanHoldPumpdown ? 'success' : 'warning'}>
-              {chargeOut.receiverCanHoldPumpdown
-                ? `Reservatório comporta recolhimento total (pump-down) dentro do limite de 80% (${convertMassFromKg(chargeOut.maxSafeReceiverCapacityKg, unitSystem).value.toFixed(1)} ${unitSystem === 'IP' ? 'lb' : 'kg'} máx).`
-                : `Atenção: carga total (${convertMassFromKg(chargeOut.totalChargeKg, unitSystem).value.toFixed(1)} ${unitSystem === 'IP' ? 'lb' : 'kg'}) excede a capacidade segura de 80% do reservatório (${convertMassFromKg(chargeOut.maxSafeReceiverCapacityKg, unitSystem).value.toFixed(1)} ${unitSystem === 'IP' ? 'lb' : 'kg'}).`}
-            </AdwBanner>
+            {!chargeOut.valid && chargeOut.errors.length > 0 && (
+              <AdwBanner tone="error">{chargeOut.errors.join(' ')}</AdwBanner>
+            )}
+            {chargeOut.warnings.length > 0 && (
+              <AdwBanner tone="warning">{chargeOut.warnings.join(' ')}</AdwBanner>
+            )}
+            {chargeOut.valid &&
+              chargeOut.maxSafeReceiverCapacityKg !== null &&
+              chargeOut.totalChargeKg !== null && (
+                <AdwBanner tone={chargeOut.receiverCanHoldPumpdown ? 'success' : 'warning'}>
+                  {chargeOut.receiverCanHoldPumpdown
+                    ? `Reservatório comporta recolhimento total (pump-down) dentro da referência preliminar de 80% (${convertMassFromKg(chargeOut.maxSafeReceiverCapacityKg, unitSystem).value.toFixed(1)} ${unitSystem === 'IP' ? 'lb' : 'kg'} máx; ${chargeOut.densityConditionLabel}).`
+                    : `Atenção: carga total (${convertMassFromKg(chargeOut.totalChargeKg, unitSystem).value.toFixed(1)} ${unitSystem === 'IP' ? 'lb' : 'kg'}) excede a referência preliminar de 80% do reservatório (${convertMassFromKg(chargeOut.maxSafeReceiverCapacityKg, unitSystem).value.toFixed(1)} ${unitSystem === 'IP' ? 'lb' : 'kg'}; ${chargeOut.densityConditionLabel}).`}
+                </AdwBanner>
+              )}
+            <AdwBanner tone="info">{chargeOut.fillCriterionNote}</AdwBanner>
 
             <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
               <AdwMetricTile
-                highlight
+                highlight={chargeOut.valid}
                 label="Carga Total Estimada"
-                value={convertMassFromKg(chargeOut.totalChargeKg, unitSystem).value.toFixed(2)}
-                unit={unitSystem === 'IP' ? 'lb' : 'kg'}
-                detail={`Capac. segura reservatório: ${convertMassFromKg(chargeOut.maxSafeReceiverCapacityKg, unitSystem).value.toFixed(1)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`}
+                value={
+                  chargeOut.totalChargeKg !== null
+                    ? convertMassFromKg(chargeOut.totalChargeKg, unitSystem).value.toFixed(2)
+                    : 'N/D'
+                }
+                unit={chargeOut.totalChargeKg !== null ? (unitSystem === 'IP' ? 'lb' : 'kg') : undefined}
+                detail={
+                  chargeOut.maxSafeReceiverCapacityKg !== null
+                    ? `Ref. 80% reservatório: ${convertMassFromKg(chargeOut.maxSafeReceiverCapacityKg, unitSystem).value.toFixed(1)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`
+                    : 'Indisponível fora do domínio subcrítico'
+                }
               />
               <AdwMetricTile
                 label="Trocadores (Evap + Cond)"
-                value={convertMassFromKg(chargeOut.evapChargeKg + chargeOut.condChargeKg, unitSystem).value.toFixed(2)}
-                unit={unitSystem === 'IP' ? 'lb' : 'kg'}
-                detail={`Evap ${convertMassFromKg(chargeOut.evapChargeKg, unitSystem).value.toFixed(1)} · Cond ${convertMassFromKg(chargeOut.condChargeKg, unitSystem).value.toFixed(1)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`}
+                value={
+                  chargeOut.evapChargeKg !== null && chargeOut.condChargeKg !== null
+                    ? convertMassFromKg(chargeOut.evapChargeKg + chargeOut.condChargeKg, unitSystem).value.toFixed(2)
+                    : 'N/D'
+                }
+                unit={
+                  chargeOut.evapChargeKg !== null && chargeOut.condChargeKg !== null
+                    ? unitSystem === 'IP'
+                      ? 'lb'
+                      : 'kg'
+                    : undefined
+                }
+                detail={
+                  chargeOut.evapChargeKg !== null && chargeOut.condChargeKg !== null
+                    ? `Evap ${convertMassFromKg(chargeOut.evapChargeKg, unitSystem).value.toFixed(1)} · Cond ${convertMassFromKg(chargeOut.condChargeKg, unitSystem).value.toFixed(1)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`
+                    : '—'
+                }
               />
               <AdwMetricTile
                 label="Linhas + Reservatório"
-                value={convertMassFromKg(
-                  chargeOut.receiverChargeKg +
-                    chargeOut.liquidLineChargeKg +
-                    chargeOut.suctionLineChargeKg,
-                  unitSystem
-                ).value.toFixed(2)}
-                unit={unitSystem === 'IP' ? 'lb' : 'kg'}
-                detail={`Líq. ${convertMassFromKg(chargeOut.liquidLineChargeKg, unitSystem).value.toFixed(1)} · Rec. ${convertMassFromKg(chargeOut.receiverChargeKg, unitSystem).value.toFixed(1)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`}
+                value={
+                  chargeOut.receiverChargeKg !== null &&
+                  chargeOut.liquidLineChargeKg !== null &&
+                  chargeOut.suctionLineChargeKg !== null
+                    ? convertMassFromKg(
+                        chargeOut.receiverChargeKg +
+                          chargeOut.liquidLineChargeKg +
+                          chargeOut.suctionLineChargeKg,
+                        unitSystem
+                      ).value.toFixed(2)
+                    : 'N/D'
+                }
+                unit={chargeOut.receiverChargeKg !== null ? (unitSystem === 'IP' ? 'lb' : 'kg') : undefined}
+                detail={
+                  chargeOut.liquidLineChargeKg !== null && chargeOut.receiverChargeKg !== null
+                    ? `Líq. ${convertMassFromKg(chargeOut.liquidLineChargeKg, unitSystem).value.toFixed(1)} · Rec. ${convertMassFromKg(chargeOut.receiverChargeKg, unitSystem).value.toFixed(1)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`
+                    : '—'
+                }
               />
             </div>
 
             <AdwPreferencesGroup title="Detalhamento de Massa por Componente">
-              <AdwInfoRow label="Evaporador" value={`${convertMassFromKg(chargeOut.evapChargeKg, unitSystem).value.toFixed(2)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`} />
-              <AdwInfoRow label="Condensador" value={`${convertMassFromKg(chargeOut.condChargeKg, unitSystem).value.toFixed(2)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`} />
-              <AdwInfoRow label="Reservatório de Líquido (operação)" value={`${convertMassFromKg(chargeOut.receiverChargeKg, unitSystem).value.toFixed(2)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`} />
-              <AdwInfoRow label="Linha de Líquido" value={`${convertMassFromKg(chargeOut.liquidLineChargeKg, unitSystem).value.toFixed(2)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`} />
-              <AdwInfoRow label="Linha de Sucção" value={`${convertMassFromKg(chargeOut.suctionLineChargeKg, unitSystem).value.toFixed(2)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`} />
-              <AdwInfoRow label="Total do Sistema" value={`${convertMassFromKg(chargeOut.totalChargeKg, unitSystem).value.toFixed(2)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`} accent />
+              <AdwInfoRow
+                label="Evaporador"
+                value={
+                  chargeOut.evapChargeKg !== null
+                    ? `${convertMassFromKg(chargeOut.evapChargeKg, unitSystem).value.toFixed(2)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`
+                    : 'N/D'
+                }
+              />
+              <AdwInfoRow
+                label="Condensador"
+                value={
+                  chargeOut.condChargeKg !== null
+                    ? `${convertMassFromKg(chargeOut.condChargeKg, unitSystem).value.toFixed(2)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`
+                    : 'N/D'
+                }
+              />
+              <AdwInfoRow
+                label="Reservatório de Líquido (operação)"
+                value={
+                  chargeOut.receiverChargeKg !== null
+                    ? `${convertMassFromKg(chargeOut.receiverChargeKg, unitSystem).value.toFixed(2)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`
+                    : 'N/D'
+                }
+              />
+              <AdwInfoRow
+                label="Linha de Líquido"
+                value={
+                  chargeOut.liquidLineChargeKg !== null
+                    ? `${convertMassFromKg(chargeOut.liquidLineChargeKg, unitSystem).value.toFixed(2)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`
+                    : 'N/D'
+                }
+              />
+              <AdwInfoRow
+                label="Linha de Sucção"
+                value={
+                  chargeOut.suctionLineChargeKg !== null
+                    ? `${convertMassFromKg(chargeOut.suctionLineChargeKg, unitSystem).value.toFixed(2)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`
+                    : 'N/D'
+                }
+              />
+              <AdwInfoRow
+                label="Total do Sistema"
+                value={
+                  chargeOut.totalChargeKg !== null
+                    ? `${convertMassFromKg(chargeOut.totalChargeKg, unitSystem).value.toFixed(2)} ${unitSystem === 'IP' ? 'lb' : 'kg'}`
+                    : 'N/D'
+                }
+                accent
+              />
             </AdwPreferencesGroup>
           </div>
         </div>
@@ -469,8 +603,9 @@ export const AuxiliaryModule: React.FC = () => {
             />
           </AdwPreferencesGroup>
 
+          {convState.error && <AdwBanner tone="error">{convState.error}</AdwBanner>}
           <AdwPreferencesGroup title="Equivalências Convertidas">
-            {convRows.map((row) => (
+            {convState.rows.map((row) => (
               <AdwInfoRow
                 key={row.unit}
                 label={row.label}

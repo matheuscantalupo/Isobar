@@ -19,7 +19,7 @@ const ROOT_DIR = process.cwd();
 const APPIMAGE_SRC_DIR = path.join(ROOT_DIR, 'appimage');
 const OUT_DIR = path.join(ROOT_DIR, '.appimage-out');
 
-export const ISOBAR_VERSION = '2.1.2-rc.2';
+export const ISOBAR_VERSION = '2.2.0-rc.9';
 export const APPIMAGE_FILENAME = `Isobar-${ISOBAR_VERSION}-x86_64.AppImage`;
 export const SOURCE_ZIP_FILENAME = `Isobar-${ISOBAR_VERSION}-source.zip`;
 export const CHECKSUMS_FILENAME = `Isobar-${ISOBAR_VERSION}-SHA256SUMS.txt`;
@@ -701,10 +701,36 @@ export async function createIsobarApp(options: ServerSecurityOptions = {}): Prom
 
   if (!options.disableVite) {
     if (!isProd) {
+      const disableHmr = process.env.DISABLE_HMR === 'true';
       const vite = await createViteServer({
-        server: { middlewareMode: true },
+        server: {
+          middlewareMode: true,
+          ...(disableHmr ? { ws: false, hmr: false, watch: null } : {}),
+        },
         appType: 'spa',
       });
+      if (disableHmr) {
+        // Vite 8 still executes transport.connect() inside /@vite/client even when hmr/ws are false.
+        // Preserve all real CSS/overlay helpers while skipping the WebSocket handshake in HMR-disabled environments.
+        app.get('/@vite/client', async (_req, res, next) => {
+          try {
+            const transformed = await vite.transformRequest('/@vite/client');
+            if (!transformed) {
+              next();
+              return;
+            }
+            const code = transformed.code.replace(
+              'transport.connect(createHMRHandler(handleMessage));',
+              '/* HMR WebSocket disabled via DISABLE_HMR=true */'
+            );
+            res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+            res.send(code);
+          } catch (err) {
+            next(err);
+          }
+        });
+      }
       app.use(vite.middlewares);
     } else {
       const distDir = path.join(ROOT_DIR, 'dist');

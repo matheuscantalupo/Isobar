@@ -59,43 +59,55 @@ export const PropertiesModule: React.FC = () => {
 
   const datumOffset = useMemo(
     () => getDatumOffset(refrigerantId, enthalpyDatum),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
     [refrigerantId, enthalpyDatum, coolpropTick]
   );
 
-  const singleState = useMemo(() => {
-    if (pointMode === 'PT') {
-      return getStateFromPT(refrigerantId, Math.max(0.1, dPBar), dTC);
+  const singleStateRes = useMemo(() => {
+    try {
+      const state =
+        pointMode === 'PT'
+          ? getStateFromPT(refrigerantId, Math.max(0.1, dPBar), dTC)
+          : pointMode === 'Ph'
+            ? getStateFromPh(refrigerantId, Math.max(0.1, dPBar), dHVal)
+            : getTwoPhaseAtTx(refrigerantId, dTC, dXVal);
+      return { state, error: null as string | null };
+    } catch (err) {
+      return { state: null, error: err instanceof Error ? err.message : String(err) };
     }
-    if (pointMode === 'Ph') {
-      return getStateFromPh(refrigerantId, Math.max(0.1, dPBar), dHVal);
-    }
-    return getTwoPhaseAtTx(refrigerantId, dTC, dXVal);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
   }, [refrigerantId, pointMode, dPBar, dTC, dHVal, dXVal, coolpropTick]);
+  const singleState = singleStateRes.state;
 
   const satRows = useMemo(() => {
     const tCrit = spec.Tc - 273.15;
     const rows = [];
     const startT = Math.max(-50, Math.ceil(spec.minTempC / 5) * 5);
     for (let t = startT; t <= tCrit - 2; t += 5) {
-      rows.push(getSaturationAtTemp(refrigerantId, t));
+      try {
+        rows.push(getSaturationAtTemp(refrigerantId, t));
+      } catch {
+        // Ignora pontos fora do domínio válido de saturação
+      }
     }
     return rows;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
   }, [refrigerantId, spec, coolpropTick]);
 
   const pointOverlay = useMemo(
-    () => [{ id: 'P', label: 'Estado Calculado', description: 'Ponto único', state: singleState }],
+    () => (singleState ? [{ id: 'P', label: 'Estado Calculado', description: 'Ponto único', state: singleState }] : []),
     [singleState]
   );
 
-  const pDisp = convertPressureFromBar(singleState.P_bar, unitSystem, pressureBasis, siPressureUnit);
-  const tDisp = convertTempFromC(singleState.T_C, unitSystem);
-  const hDisp = convertEnthalpyFromKJkg(singleState.h, unitSystem, datumOffset.hOffsetKJkg);
-  const sDisp = convertEntropyFromKJkgK(singleState.s, unitSystem, datumOffset.sOffsetKJkgK);
+  const pDisp = singleState ? convertPressureFromBar(singleState.P_bar, unitSystem, pressureBasis, siPressureUnit) : null;
+  const tDisp = singleState ? convertTempFromC(singleState.T_C, unitSystem) : null;
+  const hDisp = singleState ? convertEnthalpyFromKJkg(singleState.h, unitSystem, datumOffset.hOffsetKJkg) : null;
+  const sDisp = singleState ? convertEntropyFromKJkgK(singleState.s, unitSystem, datumOffset.sOffsetKJkgK) : null;
 
-  const pUnit = pDisp.unit;
+  const pUnit = pDisp?.unit ?? (unitSystem === 'IP' ? 'psia' : siPressureUnit);
   const pDecimals = unitSystem === 'SI' && siPressureUnit === 'kPa' ? 1 : 3;
-  const tUnit = tDisp.unit;
-  const hUnit = hDisp.unit;
+  const tUnit = tDisp?.unit ?? (unitSystem === 'IP' ? '°F' : '°C');
+  const hUnit = hDisp?.unit ?? (unitSystem === 'IP' ? 'BTU/lb' : 'kJ/kg');
 
   const formatMoleFractions = (fracs: number[] | null | undefined) => {
     if (!fracs || fracs.length !== compat.components.length) return null;
@@ -219,67 +231,81 @@ export const PropertiesModule: React.FC = () => {
 
         <AdwPreferencesGroup
           title="Estado Termodinâmico Calculado"
-          description={`Motor ativo: ${singleState.engineLabel}${coolpropStatus.version ? ` (CoolProp ${coolpropStatus.version})` : ''}`}
+          description={
+            singleState
+              ? `Motor ativo: ${singleState.engineLabel}${coolpropStatus.version ? ` (CoolProp ${coolpropStatus.version})` : ''}`
+              : 'Consulta fora do domínio válido'
+          }
         >
-          <AdwInfoRow label="Pressão" value={`${pDisp.value.toFixed(pDecimals)} ${pUnit}`} />
-          <AdwInfoRow label="Temperatura" value={`${tDisp.value.toFixed(2)} ${tUnit}`} />
-          <AdwInfoRow label="Entalpia específica (h)" value={`${hDisp.value.toFixed(2)} ${hUnit}`} accent />
-          <AdwInfoRow label="Entropia específica (s)" value={`${sDisp.value.toFixed(4)} ${sDisp.unit}`} />
-          <AdwInfoRow
-            label="Massa específica (ρ)"
-            value={
-              unitSystem === 'IP'
-                ? `${(singleState.rho * 0.062428).toFixed(3)} lb/ft³`
-                : `${singleState.rho.toFixed(2)} kg/m³`
-            }
-          />
-          <AdwInfoRow
-            label="Volume específico (v)"
-            value={
-              unitSystem === 'IP'
-                ? `${(singleState.v * 16.0185).toFixed(4)} ft³/lb`
-                : `${singleState.v.toFixed(5)} m³/kg`
-            }
-          />
-          {singleState.cp !== undefined && (
-            <AdwInfoRow
-              label={
-                <span>
-                  Calor específico <Sym base="c" sub="p" />
-                </span>
-              }
-              value={
-                unitSystem === 'IP'
-                  ? `${(singleState.cp * 0.238846).toFixed(3)} BTU/(lb·°F)`
-                  : `${singleState.cp.toFixed(3)} kJ/(kg·K)`
-              }
-            />
-          )}
-          {singleState.muPaS !== undefined && (
-            <AdwInfoRow
-              label="Viscosidade (μ)"
-              value={`${(singleState.muPaS * 1e6).toFixed(2)} µPa·s`}
-            />
-          )}
-          {singleState.kWMK !== undefined && (
-            <AdwInfoRow
-              label="Condutividade (k)"
-              value={`${(singleState.kWMK * 1000).toFixed(2)} mW/(m·K)`}
-            />
-          )}
-          {compat.isZeotropic &&
-            singleState.T_bubble_C !== null &&
-            singleState.T_bubble_C !== undefined &&
-            singleState.T_dew_C !== null &&
-            singleState.T_dew_C !== undefined && (
+          {singleState && pDisp && tDisp && hDisp && sDisp ? (
+            <>
+              <AdwInfoRow label="Pressão" value={`${pDisp.value.toFixed(pDecimals)} ${pUnit}`} />
+              <AdwInfoRow label="Temperatura" value={`${tDisp.value.toFixed(2)} ${tUnit}`} />
+              <AdwInfoRow label="Entalpia específica (h)" value={`${hDisp.value.toFixed(2)} ${hUnit}`} accent />
+              <AdwInfoRow label="Entropia específica (s)" value={`${sDisp.value.toFixed(4)} ${sDisp.unit}`} />
               <AdwInfoRow
-                label="Bolha / Orvalho (P)"
-                value={`${convertTempFromC(singleState.T_bubble_C, unitSystem).value.toFixed(1)} / ${convertTempFromC(singleState.T_dew_C, unitSystem).value.toFixed(1)} ${tUnit} (glide ${(singleState.glideK ?? 0).toFixed(2)} K)`}
+                label="Massa específica (ρ)"
+                value={
+                  unitSystem === 'IP'
+                    ? `${(singleState.rho * 0.062428).toFixed(3)} lb/ft³`
+                    : `${singleState.rho.toFixed(2)} kg/m³`
+                }
               />
-            )}
+              <AdwInfoRow
+                label="Volume específico (v)"
+                value={
+                  unitSystem === 'IP'
+                    ? `${(singleState.v * 16.0185).toFixed(4)} ft³/lb`
+                    : `${singleState.v.toFixed(5)} m³/kg`
+                }
+              />
+              {singleState.cp !== undefined && (
+                <AdwInfoRow
+                  label={
+                    <span>
+                      Calor específico <Sym base="c" sub="p" />
+                    </span>
+                  }
+                  value={
+                    unitSystem === 'IP'
+                      ? `${(singleState.cp * 0.238846).toFixed(3)} BTU/(lb·°F)`
+                      : `${singleState.cp.toFixed(3)} kJ/(kg·K)`
+                  }
+                />
+              )}
+              {singleState.muPaS !== undefined && (
+                <AdwInfoRow
+                  label="Viscosidade (μ)"
+                  value={`${(singleState.muPaS * 1e6).toFixed(2)} µPa·s`}
+                />
+              )}
+              {singleState.kWMK !== undefined && (
+                <AdwInfoRow
+                  label="Condutividade (k)"
+                  value={`${(singleState.kWMK * 1000).toFixed(2)} mW/(m·K)`}
+                />
+              )}
+              {compat.isZeotropic &&
+                singleState.T_bubble_C !== null &&
+                singleState.T_bubble_C !== undefined &&
+                singleState.T_dew_C !== null &&
+                singleState.T_dew_C !== undefined && (
+                  <AdwInfoRow
+                    label="Bolha / Orvalho (P)"
+                    value={`${convertTempFromC(singleState.T_bubble_C, unitSystem).value.toFixed(1)} / ${convertTempFromC(singleState.T_dew_C, unitSystem).value.toFixed(1)} ${tUnit} (glide ${(singleState.glideK ?? 0).toFixed(2)} K)`}
+                  />
+                )}
+            </>
+          ) : (
+            <div className="p-3">
+              <AdwBanner tone="error">
+                {singleStateRes.error ?? 'Estado inválido para as coordenadas informadas.'}
+              </AdwBanner>
+            </div>
+          )}
         </AdwPreferencesGroup>
 
-        {compat.components.length > 1 && (
+        {singleState && compat.components.length > 1 && (
           <AdwPreferencesGroup title="Composição da Mistura" collapsible defaultOpen>
             <div className="p-3 space-y-1.5 text-[11.5px]">
               <div style={{ color: 'var(--adw-fg)' }}>
@@ -315,7 +341,7 @@ export const PropertiesModule: React.FC = () => {
             CoolProp WASM não pôde ser carregado ({coolpropStatus.error}). Cálculos em modo aproximado alternativo.
           </AdwBanner>
         )}
-        {(singleState.isApproximate || singleState.validationNotice) && (
+        {singleState && (singleState.isApproximate || singleState.validationNotice) && (
           <AdwBanner tone="warning">
             {singleState.validationNotice ??
               `Resultado calculado por modelo aproximado (${singleState.engineLabel}). Não atribuído à equação de estado completa do CoolProp.`}
@@ -341,7 +367,7 @@ export const PropertiesModule: React.FC = () => {
             </h3>
             <div className="flex items-center gap-2">
               <span className="font-mono text-[10.5px]" style={{ color: 'var(--adw-fg-muted)' }}>
-                {satRows[0]?.engineLabel ?? singleState.engineLabel}
+                {satRows[0]?.engineLabel ?? singleState?.engineLabel ?? 'Fora do domínio'}
               </span>
               <button
                 type="button"

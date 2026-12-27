@@ -1,9 +1,10 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Bookmark, Download, Pin, PinOff, RotateCcw, Trash2, Upload } from 'lucide-react';
-import { REFRIGERANT_LIST, REFRIGERANTS } from '../thermo/refrigerants';
+import { GWP_METHODOLOGY_NOTE, REFRIGERANT_LIST, REFRIGERANTS } from '../thermo/refrigerants';
 import {
   CycleArchitecture,
   CycleInput,
+  SUBCRITICAL_MARGIN_K,
   screenRefrigerantsCycle,
   solveCycle,
 } from '../thermo/cycles';
@@ -212,7 +213,7 @@ export const CycleModule: React.FC = () => {
     savedScenarios,
     saveScenario,
     deleteScenario,
-    importScenarios,
+    importScenariosDetailed,
     coolpropStatus,
     coolpropTick,
     setActiveTab,
@@ -229,11 +230,14 @@ export const CycleModule: React.FC = () => {
   const [showIsotherms, setShowIsotherms] = useState(true);
   const [cascadeLoop, setCascadeLoop] = useState<'lt' | 'ht'>('lt');
   const [screenGroup, setScreenGroup] = useState<string>('commercial');
-  const [activePointId, setActivePointId] = useState<string | null>(null);
+  const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
+  const [hoveredPointId, setHoveredPointId] = useState<string | null>(null);
+  const [activeStepPointIds, setActiveStepPointIds] = useState<string[]>([]);
   const [baseline, setBaseline] = useState<BaselineSnapshot | null>(null);
   const [scenariosOpen, setScenariosOpen] = useState(false);
   const [scenarioName, setScenarioName] = useState('');
   const [importNotice, setImportNotice] = useState<string | null>(null);
+  const [archNotice, setArchNotice] = useState<string | null>(null);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -257,12 +261,11 @@ export const CycleModule: React.FC = () => {
   const deferredInput = useDeferredValue(input);
   const spec = REFRIGERANTS[deferredInput.refrigerantId];
   const tCritC = spec.Tc - 273.15;
-  const datumOffset = useMemo(
-    () => getDatumOffset(deferredInput.refrigerantId, enthalpyDatum),
-    [deferredInput.refrigerantId, enthalpyDatum, coolpropTick]
+  const result = useMemo(
+    () => solveCycle(deferredInput),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
+    [deferredInput, coolpropTick]
   );
-
-  const result = useMemo(() => solveCycle(deferredInput), [deferredInput, coolpropTick]);
 
   // Compute multi-fluid screening ONLY when the comparison tab is active
   const screeningRows = useMemo(
@@ -273,6 +276,7 @@ export const CycleModule: React.FC = () => {
             Array.from(new Set([deferredInput.refrigerantId, ...SCREENING_GROUPS[screenGroup].ids]))
           )
         : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
     [viewMode, deferredInput, screenGroup, coolpropTick]
   );
 
@@ -285,8 +289,10 @@ export const CycleModule: React.FC = () => {
     const found = PRESETS.find((p) => p.id === id);
     if (!found) return;
     setSelectedPresetId(found.id);
+    setArchNotice(null);
     setInput(found.config);
-    setActivePointId(null);
+    setSelectedPointId(null);
+    setHoveredPointId(null);
   };
 
   const toggleBaseline = () => {
@@ -326,6 +332,10 @@ export const CycleModule: React.FC = () => {
     isCascadeHtView && result.cascadeSummary
       ? result.cascadeSummary.htDiagramPath
       : result.diagramPath;
+  const activeAuxiliaryPaths =
+    isCascadeHtView && result.cascadeSummary
+      ? result.cascadeSummary.htAuxiliaryPaths
+      : result.auxiliaryPaths;
   const activeTablePoints = useMemo(() => {
     if (isCascadeHtView && result.cascadeSummary) {
       return result.cascadeSummary.htPoints.map((pt) => {
@@ -347,11 +357,25 @@ export const CycleModule: React.FC = () => {
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
-      const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.scenarios) ? parsed.scenarios : [];
-      const count = importScenarios(list);
-      setImportNotice(count > 0 ? `${count} cenário(s) importado(s).` : 'Nenhum cenário válido encontrado.');
+      const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.scenarios) ? parsed.scenarios : null;
+      const report = importScenariosDetailed(list);
+      if (report.valid.length > 0) {
+        const extra = [
+          report.skipped > 0 ? `${report.skipped} ignorado(s)` : '',
+          report.deduplicatedIds > 0 ? `${report.deduplicatedIds} ID(s) renomeado(s)` : '',
+        ]
+          .filter(Boolean)
+          .join(', ');
+        setImportNotice(
+          `${report.valid.length} cenário(s) importado(s)${extra ? ` (${extra})` : ''}.`
+        );
+      } else {
+        setImportNotice(
+          report.errors[0] ?? 'Nenhum cenário válido encontrado no arquivo JSON.'
+        );
+      }
     } catch {
-      setImportNotice('Arquivo JSON inválido.');
+      setImportNotice('Arquivo JSON inválido ou malformado.');
     }
   };
 
@@ -368,7 +392,7 @@ export const CycleModule: React.FC = () => {
     const vUnit = unitSystem === 'IP' ? 'ft3/lb' : 'm3/kg';
     const vFactor = unitSystem === 'IP' ? 16.018463 : 1;
 
-    downloadCsvFile(
+    const exp = downloadCsvFile(
       `isobar-ciclo-${activeDiagramRefId}${isCascadeHtView ? '-AT' : ''}.csv`,
       ['ID', 'Ponto', `P [${pUnit}]`, `T [${tUnit}]`, `h [${hUnit}]`, `s [${sUnit}]`, `v [${vUnit}]`, 'Fase'],
       activeTablePoints.map((pt) => [
@@ -384,31 +408,42 @@ export const CycleModule: React.FC = () => {
           : pt.state.phase,
       ])
     );
+    if (!exp.ok) setImportNotice(exp.error ?? 'Falha ao exportar CSV.');
   };
 
   const handleExportScreeningCsv = () => {
     const pUnit = pUnitLabel;
     const tUnit = unitSystem === 'IP' ? '°F' : '°C';
-    downloadCsvFile(
+    const exp = downloadCsvFile(
       `isobar-retrofit-${screenGroup}.csv`,
-      ['Fluido', 'Segurança', 'GWP', `P_evap [${pUnit}]`, `P_cond [${pUnit}]`, 'COP', 'COP Rel [%]', 'Cap Vol [kJ/m3]', 'Cap Rel [%]', `T_desc [${tUnit}]`],
+      ['Fluido', 'Status', 'Arq. Efetiva', 'Segurança', 'GWP (100 anos)', 'Fonte GWP', `P_evap [${pUnit}]`, `P_cond [${pUnit}]`, 'COP', 'COP Rel [%]', 'Cap Vol [kJ/m3]', 'Cap Rel [%]', `T_desc [${tUnit}]`],
       screeningRows.map((r) => [
         r.refrigerantId,
+        r.statusLabel,
+        r.effectiveArchitecture,
         r.safetyClass,
         r.gwp,
-        convertPressureFromBar(r.pEvapBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(pDecimals),
-        convertPressureFromBar(r.pCondBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(pDecimals),
-        r.copCooling.toFixed(2),
-        r.relativeCopPct.toFixed(0),
-        r.volumetricCapacityKJm3.toFixed(0),
-        r.relativeCapacityPct.toFixed(0),
-        convertTempFromC(r.dischargeTempC, unitSystem).value.toFixed(1),
+        r.gwpSource,
+        r.pEvapBar !== null ? convertPressureFromBar(r.pEvapBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(pDecimals) : 'N/D',
+        r.pCondBar !== null ? convertPressureFromBar(r.pCondBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(pDecimals) : 'N/D',
+        r.copCooling !== null ? r.copCooling.toFixed(2) : 'N/D',
+        r.relativeCopPct !== null ? r.relativeCopPct.toFixed(0) : 'N/D',
+        r.volumetricCapacityKJm3 !== null ? r.volumetricCapacityKJm3.toFixed(0) : 'N/D',
+        r.relativeCapacityPct !== null ? r.relativeCapacityPct.toFixed(0) : 'N/D',
+        r.dischargeTempC !== null ? convertTempFromC(r.dischargeTempC, unitSystem).value.toFixed(1) : 'N/D',
       ])
     );
+    if (!exp.ok) setImportNotice(exp.error ?? 'Falha ao exportar CSV.');
   };
 
-  const totalShaftPower = convertPowerFromKW(result.compressorShaftPowerKW + result.pumpPowerKW, unitSystem);
-  const elecPowerDisp = convertPowerFromKW(result.compressorElecPowerKW, unitSystem);
+  const totalShaftPower = convertPowerFromKW(
+    result.totalShaftPowerKW ?? result.compressorShaftPowerKW + result.pumpPowerKW,
+    unitSystem
+  );
+  const elecPowerDisp = convertPowerFromKW(
+    result.totalElecPowerKW ?? result.compressorElecPowerKW,
+    unitSystem
+  );
   const qCondDisp = convertPowerFromKW(result.condenserHeatKW, unitSystem);
   const pumpPowerDisp = convertPowerFromKW(result.pumpPowerKW, unitSystem);
   const dischargeTDisp = convertTempFromC(result.dischargeTempC, unitSystem);
@@ -487,12 +522,10 @@ export const CycleModule: React.FC = () => {
           <button
             type="button"
             onClick={toggleBaseline}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap"
-            style={{
-              backgroundColor: baseline ? 'var(--adw-purple-soft)' : 'var(--adw-card-bg)',
-              color: baseline ? 'var(--adw-purple)' : 'var(--adw-fg)',
-              boxShadow: 'var(--adw-shadow-card)',
-            }}
+            data-testid="btn-pin-reference"
+            data-state={baseline ? 'active' : 'idle'}
+            aria-pressed={Boolean(baseline)}
+            className="adw-pin-btn"
           >
             {baseline ? <PinOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Pin className="h-3.5 w-3.5" aria-hidden="true" />}
             <span>{baseline ? 'Limpar Referência' : 'Fixar Referência'}</span>
@@ -502,13 +535,10 @@ export const CycleModule: React.FC = () => {
             <button
               type="button"
               onClick={() => setScenariosOpen((v) => !v)}
+              data-testid="btn-saved-scenarios"
+              data-state={scenariosOpen ? 'open' : 'idle'}
               aria-expanded={scenariosOpen}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap"
-              style={{
-                backgroundColor: scenariosOpen ? 'var(--adw-accent-soft)' : 'var(--adw-card-bg)',
-                color: scenariosOpen ? 'var(--adw-accent-text)' : 'var(--adw-fg)',
-                boxShadow: 'var(--adw-shadow-card)',
-              }}
+              className={`adw-saved-btn ${scenariosOpen ? 'relative z-40' : ''}`}
             >
               <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Salvos ({savedScenarios.length})</span>
@@ -586,14 +616,19 @@ export const CycleModule: React.FC = () => {
                     <button
                       type="button"
                       disabled={savedScenarios.length === 0}
-                      onClick={() =>
-                        downloadJsonFile('isobar-cenarios.json', {
+                      onClick={() => {
+                        const exp = downloadJsonFile('isobar-cenarios.json', {
                           app: 'Isobar',
-                          version: 1,
+                          version: 2,
                           exportedAt: new Date().toISOString(),
                           scenarios: savedScenarios,
-                        })
-                      }
+                        });
+                        setImportNotice(
+                          exp.ok
+                            ? `Backup exportado: ${exp.filename}`
+                            : exp.error ?? 'Falha ao exportar JSON.'
+                        );
+                      }}
                       className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium disabled:opacity-40"
                       style={{ backgroundColor: 'var(--adw-card-alt)', color: 'var(--adw-fg)' }}
                     >
@@ -661,14 +696,20 @@ export const CycleModule: React.FC = () => {
               value={input.refrigerantId}
               onChange={(id) => {
                 setSelectedPresetId('custom');
-                setInput((prev) => ({
-                  ...prev,
-                  refrigerantId: id,
-                  architecture:
-                    id === 'R744' && prev.tCondC >= 29 && prev.architecture !== 'cascade'
-                      ? 'transcritical'
-                      : prev.architecture,
-                }));
+                setArchNotice(null);
+                setInput((prev) => {
+                  const tcC = REFRIGERANTS[id] ? REFRIGERANTS[id].Tc - 273.15 : 999;
+                  return {
+                    ...prev,
+                    refrigerantId: id,
+                    architecture:
+                      id === 'R744' &&
+                      prev.tCondC >= tcC - SUBCRITICAL_MARGIN_K &&
+                      prev.architecture !== 'cascade'
+                        ? 'transcritical'
+                        : prev.architecture,
+                  };
+                });
               }}
               options={REFRIGERANT_LIST.map((r) => ({
                 value: r.id,
@@ -682,6 +723,20 @@ export const CycleModule: React.FC = () => {
               onChange={(v) => {
                 const arch = v as CycleArchitecture;
                 setSelectedPresetId('custom');
+                if (arch === 'transcritical' && input.refrigerantId !== 'R744') {
+                  const pGc = input.pGasCoolerBar >= 75 ? input.pGasCoolerBar : 95;
+                  setArchNotice(
+                    `Arquitetura transcrítica requer CO₂ (R744): fluido ajustado explicitamente de ${input.refrigerantId} para R744 (P_gc = ${pGc} bar).`
+                  );
+                  setInput((prev) => ({
+                    ...prev,
+                    architecture: arch,
+                    refrigerantId: 'R744',
+                    pGasCoolerBar: pGc,
+                  }));
+                  return;
+                }
+                setArchNotice(null);
                 setInput((prev) => {
                   if (arch === 'cascade') {
                     const curCasc = prev.tCascadeEvapC ?? -10;
@@ -987,10 +1042,16 @@ export const CycleModule: React.FC = () => {
 
         {/* Primary View Stage */}
         <div className="min-w-0 flex-1 space-y-4">
-          {result.isApproximate && (
+          {result.valid && result.isApproximate && (
             <AdwBanner tone="warning">
               Motor aproximado em uso ({result.engineLabel}): o fluido ou estado selecionado não está coberto integralmente pelo CoolProp HEOS neste ponto.
             </AdwBanner>
+          )}
+          {archNotice && (
+            <AdwBanner tone="info">{archNotice}</AdwBanner>
+          )}
+          {result.regimeNotice && (
+            <AdwBanner tone="info">{result.regimeNotice}</AdwBanner>
           )}
           {result.warnings.length > 0 && (
             <AdwBanner tone="warning">{result.warnings.join(' ')}</AdwBanner>
@@ -1024,40 +1085,61 @@ export const CycleModule: React.FC = () => {
                   highlight
                   testId="kpi-cop"
                   label="COP Frigorífico Global"
-                  value={result.copCooling.toFixed(2)}
-                  unit="kW/kW"
-                  detail={`Carnot ${result.carnotEfficiencyPct.toFixed(1)}% · AQ ${result.copHeating.toFixed(2)}`}
+                  value={result.valid && Number.isFinite(result.copCooling) ? result.copCooling.toFixed(2) : '—'}
+                  unit={result.valid ? 'kW/kW' : ''}
+                  detail={
+                    result.valid
+                      ? result.carnotEfficiencyPct !== null
+                        ? `Carnot ${result.carnotEfficiencyPct.toFixed(1)}% · AQ ${result.copHeating.toFixed(2)}`
+                        : `Carnot N/A — regime transcrítico · AQ ${result.copHeating.toFixed(2)}`
+                      : 'Condição inválida ou incompatível'
+                  }
                 />
                 <AdwMetricTile
                   label="Potência Total"
-                  value={totalShaftPower.value.toFixed(2)}
-                  unit={`${totalShaftPower.unit} eixo`}
+                  value={result.valid && Number.isFinite(totalShaftPower.value) ? totalShaftPower.value.toFixed(2) : '—'}
+                  unit={result.valid ? `${totalShaftPower.unit} eixo` : ''}
                   detail={
-                    <span>
-                      Elét. {elecPowerDisp.value.toFixed(2)} {elecPowerDisp.unit} ·{' '}
-                      <Sym base="r" sub="p" /> {result.pressureRatio.toFixed(2)}
-                    </span>
+                    result.valid ? (
+                      <span>
+                        Elét. {elecPowerDisp.value.toFixed(2)} {elecPowerDisp.unit} ·{' '}
+                        <Sym base="r" sub="p" />{' '}
+                        {result.pressureRatio !== null
+                          ? result.pressureRatio.toFixed(2)
+                          : input.architecture === 'cascade'
+                            ? 'BT/AT'
+                            : 'N/D'}
+                      </span>
+                    ) : (
+                      '—'
+                    )
                   }
                 />
                 <AdwMetricTile
                   label={input.architecture === 'flooded' ? 'Vazão Compressor / Bomba' : 'Vazão & Deslocamento'}
-                  value={massFlowDisp.value.toFixed(1)}
-                  unit={massFlowDisp.unit}
+                  value={result.valid && Number.isFinite(massFlowDisp.value) ? massFlowDisp.value.toFixed(1) : '—'}
+                  unit={result.valid ? massFlowDisp.unit : ''}
                   detail={
-                    input.architecture === 'flooded' && result.massFlowHighKgS
-                      ? `Circ. ${convertMassFlowFromKgH(result.massFlowHighKgS * 3600, unitSystem).value.toFixed(0)} ${massFlowDisp.unit} · Bomba ${pumpPowerDisp.value.toFixed(2)} ${pumpPowerDisp.unit}`
-                      : `${volFlowDisp.value.toFixed(1)} ${volFlowDisp.unit} · ${result.volumetricCapacityKJm3.toFixed(0)} kJ/m³`
+                    !result.valid
+                      ? '—'
+                      : input.architecture === 'flooded' && result.massFlowHighKgS
+                        ? `Circ. ${convertMassFlowFromKgH(result.massFlowHighKgS * 3600, unitSystem).value.toFixed(0)} ${massFlowDisp.unit} · Bomba ${pumpPowerDisp.value.toFixed(2)} ${pumpPowerDisp.unit}`
+                        : `${volFlowDisp.value.toFixed(1)} ${volFlowDisp.unit} · ${result.volumetricCapacityKJm3.toFixed(0)} kJ/m³`
                   }
                 />
                 <AdwMetricTile
                   label="Descarga &amp; Rejeição"
-                  value={dischargeTDisp.value.toFixed(1)}
-                  unit={dischargeTDisp.unit}
+                  value={result.valid && Number.isFinite(dischargeTDisp.value) ? dischargeTDisp.value.toFixed(1) : '—'}
+                  unit={result.valid ? dischargeTDisp.unit : ''}
                   detail={
-                    <span>
-                      <Sym base="Q" sub="cond" /> {qCondDisp.value.toFixed(1)} {qCondDisp.unit} ·{' '}
-                      <Sym base="x" sub="evap" /> {(result.evapInletQuality * 100).toFixed(1)}%
-                    </span>
+                    result.valid ? (
+                      <span>
+                        <Sym base="Q" sub="cond" /> {qCondDisp.value.toFixed(1)} {qCondDisp.unit} ·{' '}
+                        <Sym base="x" sub="evap" /> {(result.evapInletQuality * 100).toFixed(1)}%
+                      </span>
+                    ) : (
+                      '—'
+                    )
                   }
                 />
               </div>
@@ -1104,6 +1186,37 @@ export const CycleModule: React.FC = () => {
                         {convertMassFlowFromKgH(result.cascadeSummary.ltMassFlowKgS * 3600, unitSystem).value.toFixed(0)} /{' '}
                         {convertMassFlowFromKgH(result.cascadeSummary.htMassFlowKgS * 3600, unitSystem).value.toFixed(0)}{' '}
                         {massFlowDisp.unit}
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    className="mt-2.5 grid grid-cols-2 gap-3 pt-2.5 text-xs font-mono tabular-nums sm:grid-cols-4"
+                    style={{ borderTop: '1px solid var(--adw-hairline)' }}
+                  >
+                    <div>
+                      <div style={{ color: 'var(--adw-fg-muted)' }}>r_p BT / AT</div>
+                      <div className="font-semibold">
+                        {result.cascadeSummary.ltPressureRatio.toFixed(2)} / {result.cascadeSummary.htPressureRatio.toFixed(2)}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ color: 'var(--adw-fg-muted)' }}>Desloc. BT / AT</div>
+                      <div className="font-semibold">
+                        {convertVolFlowFromM3H(result.cascadeSummary.ltSweptVolumeM3H, unitSystem).value.toFixed(1)} /{' '}
+                        {convertVolFlowFromM3H(result.cascadeSummary.htSweptVolumeM3H, unitSystem).value.toFixed(1)}{' '}
+                        {volFlowDisp.unit}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ color: 'var(--adw-fg-muted)' }}>Regime AT</div>
+                      <div className="font-semibold">
+                        {result.cascadeSummary.htIsTranscritical ? 'Transcrítico' : 'Subcrítico'}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ color: 'var(--adw-fg-muted)' }}>Resíduo Troc. Cascata</div>
+                      <div className="font-semibold">
+                        {result.cascadeSummary.cascadeHeatBalanceResidualKW.toExponential(2)} kW
                       </div>
                     </div>
                   </div>
@@ -1188,11 +1301,22 @@ export const CycleModule: React.FC = () => {
                 architecture={deferredInput.architecture}
                 points={result.points}
                 htPoints={result.cascadeSummary?.htPoints}
-                activePointId={activePointId}
-                onSelectPoint={setActivePointId}
+                equipmentPowers={result.equipmentPowers}
+                selectedPointId={selectedPointId}
+                hoveredPointId={hoveredPointId}
+                onSelectPoint={setSelectedPointId}
+                onHoverPoint={setHoveredPointId}
+                activeStepPointIds={activeStepPointIds}
+                onSelectStep={(ids, circuit) => {
+                  setActiveStepPointIds(ids);
+                  if (deferredInput.architecture === 'cascade' && (circuit === 'lt' || circuit === 'ht')) {
+                    setCascadeLoop(circuit);
+                  }
+                }}
                 coolingCapacityKW={result.coolingCapacityKW}
                 condenserHeatKW={result.condenserHeatKW}
-                shaftPowerKW={result.compressorShaftPowerKW + result.pumpPowerKW}
+                shaftPowerKW={result.totalShaftPowerKW ?? result.compressorShaftPowerKW + result.pumpPowerKW}
+                cycleValid={result.valid}
               />
 
               {result.cascadeSummary && (
@@ -1204,7 +1328,9 @@ export const CycleModule: React.FC = () => {
                     value={cascadeLoop}
                     onChange={(v) => {
                       setCascadeLoop(v as 'lt' | 'ht');
-                      setActivePointId(null);
+                      setSelectedPointId(null);
+                      setHoveredPointId(null);
+                      setActiveStepPointIds([]);
                     }}
                     items={[
                       { id: 'lt', label: `Ciclo BT (${result.cascadeSummary.ltRefrigerantId})` },
@@ -1220,22 +1346,64 @@ export const CycleModule: React.FC = () => {
                 onModeChange={setDiagramMode}
                 cyclePoints={activeTablePoints}
                 diagramPath={activeDiagramPath}
+                auxiliaryPaths={activeAuxiliaryPaths}
+                isentropicPaths={
+                  isCascadeHtView
+                    ? result.cascadeSummary?.htIsentropicPaths ?? []
+                    : result.isentropicPaths
+                }
                 baselinePath={
                   !isCascadeHtView && baseline && baseline.refrigerantId === deferredInput.refrigerantId
                     ? baseline.diagramPath
                     : []
                 }
                 baselineLabel={baseline?.label}
-                activePointId={activePointId}
-                onSelectPoint={setActivePointId}
+                selectedPointId={selectedPointId}
+                hoveredPointId={hoveredPointId}
+                activePointIds={activeStepPointIds}
+                onSelectPoint={setSelectedPointId}
+                onHoverPoint={setHoveredPointId}
                 showIsotherms={showIsotherms}
                 onToggleIsotherms={() => setShowIsotherms((v) => !v)}
-                titleOverride={
-                  result.cascadeSummary
-                    ? `${isCascadeHtView ? 'Ciclo AT' : 'Ciclo BT'} (${activeDiagramRefId}) — Diagrama ${diagramMode === 'ph' ? 'log(P)–h' : 'T–s'}`
-                    : undefined
-                }
+                titleOverride={(() => {
+                  const refPts = activeTablePoints.filter((p) => p.kind === 'isentropic-reference');
+                  const physCount = activeTablePoints.length - refPts.length;
+                  const modeLabel = diagramMode === 'ph' ? 'P-h' : 'T-s';
+                  const refSuffix =
+                    refPts.length === 1
+                      ? ` (+ 1 referência isentrópica: ${refPts[0].id})`
+                      : refPts.length > 1
+                        ? ` (+ ${refPts.length} referências isentrópicas: ${refPts.map((p) => p.id).join(', ')})`
+                        : '';
+                  if (result.cascadeSummary) {
+                    return `${modeLabel} — Circuito ${isCascadeHtView ? 'AT' : 'BT'} (${activeDiagramRefId}), ${physCount} estados físicos${refSuffix}`;
+                  }
+                  const archLabel =
+                    result.effectiveArchitecture === 'two_stage'
+                      ? 'Dois estágios (Flash)'
+                      : result.effectiveArchitecture === 'two_stage_subcooler'
+                        ? 'Dois estágios (Economizer)'
+                        : result.effectiveArchitecture === 'flooded'
+                          ? 'Evaporador Inundado'
+                          : result.effectiveArchitecture === 'ihx'
+                            ? 'IHX'
+                            : result.effectiveArchitecture === 'transcritical'
+                              ? 'Transcrítico'
+                              : '1 Estágio';
+                  return `${modeLabel} — ${archLabel} (${activeDiagramRefId}), ${physCount} estados físicos${refSuffix}`;
+                })()}
               />
+
+              {result.valid && result.effectiveArchitecture === 'two_stage' && (
+                <div className="px-1 text-[11px]" style={{ color: 'var(--adw-fg-muted)' }}>
+                  Separação flash à pressão intermediária: a mistura bifásica <strong>6</strong> (entre líquido saturado <strong>7</strong> e vapor saturado <strong>3</strong>) separa vapor para o estágio AP e líquido para a segunda expansão (7→8); a descarga BP (<strong>2</strong>) é resfriada até <strong>3</strong>.
+                </div>
+              )}
+              {result.valid && result.effectiveArchitecture === 'two_stage_subcooler' && (
+                <div className="px-1 text-[11px]" style={{ color: 'var(--adw-fg-muted)' }}>
+                  Economizer fechado: a sangria <strong>5→6</strong> vaporiza em <strong>6→6v</strong> (P_inter) subresfriando a linha principal (<strong>5→7</strong>). Junção adiabática: h₃ = (ṁ_BP·h₂ + ṁ_sangria·h₆v) / (ṁ_BP + ṁ_sangria).
+                </div>
+              )}
 
               <div className="adw-card overflow-hidden">
                 <div
@@ -1243,17 +1411,50 @@ export const CycleModule: React.FC = () => {
                   style={{ borderBottom: '1px solid var(--adw-hairline)' }}
                 >
                   <h3 className="text-[12px] font-semibold" style={{ color: 'var(--adw-fg)' }}>
-                    Tabela de Pontos Termodinâmicos
-                    {result.cascadeSummary ? ` · ${isCascadeHtView ? 'Etapa AT' : 'Etapa BT'} (${activeDiagramRefId})` : ''}
+                    Tabela de Estados Termodinâmicos
+                    {(() => {
+                      const refPts = activeTablePoints.filter((p) => p.kind === 'isentropic-reference');
+                      const physCount = activeTablePoints.length - refPts.length;
+                      const suffix =
+                        refPts.length > 0
+                          ? ` (+ ${refPts.length} ref. ${refPts.length === 1 ? 'isentrópica' : 'isentrópicas'}: ${refPts.map((p) => p.id).join('/')})`
+                          : '';
+                      if (result.cascadeSummary) {
+                        return ` · Circuito ${isCascadeHtView ? 'AT' : 'BT'} (${activeDiagramRefId}), ${physCount} estados físicos${suffix}`;
+                      }
+                      return ` · ${physCount} estados físicos${suffix}`;
+                    })()}
                   </h3>
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="font-mono text-xs tabular-nums" style={{ color: 'var(--adw-fg-muted)' }}>
-                      <Sym base="P" sub="evap" /> = {pEvapDisp.value.toFixed(pDecimals)} {pEvapDisp.unit} ·{' '}
-                      <Sym base="P" sub="alta" /> = {pCondDisp.value.toFixed(pDecimals)} {pCondDisp.unit}
-                      {pInterDisp && (
+                      {result.cascadeSummary ? (
+                        isCascadeHtView ? (
+                          <>
+                            <Sym base="P" sub="evap,AT" /> ={' '}
+                            {convertPressureFromBar(result.cascadeSummary.htPEvapBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(pDecimals)}{' '}
+                            {pEvapDisp.unit} · <Sym base="P" sub="alta,AT" /> ={' '}
+                            {convertPressureFromBar(result.cascadeSummary.htPCondBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(pDecimals)}{' '}
+                            {pEvapDisp.unit}
+                          </>
+                        ) : (
+                          <>
+                            <Sym base="P" sub="evap,BT" /> ={' '}
+                            {convertPressureFromBar(result.cascadeSummary.ltPEvapBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(pDecimals)}{' '}
+                            {pEvapDisp.unit} · <Sym base="P" sub="cond,BT" /> ={' '}
+                            {convertPressureFromBar(result.cascadeSummary.ltPCondBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(pDecimals)}{' '}
+                            {pEvapDisp.unit}
+                          </>
+                        )
+                      ) : (
                         <>
-                          {' '}
-                          · <Sym base="P" sub="int" /> = {pInterDisp.value.toFixed(pDecimals)} {pInterDisp.unit}
+                          <Sym base="P" sub="evap" /> = {pEvapDisp.value.toFixed(pDecimals)} {pEvapDisp.unit} ·{' '}
+                          <Sym base="P" sub="alta" /> = {pCondDisp.value.toFixed(pDecimals)} {pCondDisp.unit}
+                          {pInterDisp && (
+                            <>
+                              {' '}
+                              · <Sym base="P" sub="int" /> = {pInterDisp.value.toFixed(pDecimals)} {pInterDisp.unit}
+                            </>
+                          )}
                         </>
                       )}
                     </span>
@@ -1299,19 +1500,33 @@ export const CycleModule: React.FC = () => {
                         const tD = convertTempFromC(pt.state.T_C, unitSystem);
                         const hD = convertEnthalpyFromKJkg(pt.state.h, unitSystem, rowDatum.hOffsetKJkg);
                         const sD = convertEntropyFromKJkgK(pt.state.s, unitSystem, rowDatum.sOffsetKJkgK);
-                        const selected = activePointId === pt.id;
+                        const isSelected =
+                          selectedPointId === pt.id || activeStepPointIds.includes(pt.id);
+                        const isHovered = hoveredPointId === pt.id;
+                        const isRef = pt.kind === 'isentropic-reference';
                         return (
                           <tr
                             key={pt.id}
-                            onMouseEnter={() => setActivePointId(pt.id)}
-                            onMouseLeave={() => setActivePointId(null)}
+                            data-table-point={pt.id}
+                            data-point-kind={isRef ? 'isentropic-reference' : 'thermodynamic'}
+                            data-selected={isSelected ? 'true' : 'false'}
+                            data-hovered={isHovered ? 'true' : 'false'}
+                            className="cursor-pointer transition-colors"
+                            onPointerEnter={() => setHoveredPointId(pt.id)}
+                            onPointerLeave={() => setHoveredPointId((prev) => (prev === pt.id ? null : prev))}
+                            onClick={() => setSelectedPointId((prev) => (prev === pt.id ? null : pt.id))}
                             style={{
                               borderTop: '1px solid var(--adw-hairline)',
-                              backgroundColor: selected ? 'var(--adw-accent-soft)' : 'transparent',
+                              backgroundColor: isSelected || isHovered ? 'var(--adw-accent-soft)' : 'transparent',
                             }}
                           >
                             <td className="px-4 py-2 font-sans font-medium" style={{ color: 'var(--adw-fg)' }}>
-                              {pt.label}
+                              <div>{pt.label}</div>
+                              {isRef && (
+                                <div className="text-[10px] font-normal" style={{ color: 'var(--adw-fg-muted)' }}>
+                                  Referência isentrópica ideal — não é um estado real de operação.
+                                </div>
+                              )}
                             </td>
                             <td className="px-4 py-2 text-right">{pD.value.toFixed(pDecimals)}</td>
                             <td className="px-4 py-2 text-right">{tD.value.toFixed(1)}</td>
@@ -1350,7 +1565,7 @@ export const CycleModule: React.FC = () => {
                     {convertTempFromC(deferredInput.tCondC, unitSystem).value.toFixed(0)} {dischargeTDisp.unit})
                   </h3>
                   <p className="text-[11.5px]" style={{ color: 'var(--adw-fg-muted)' }}>
-                    Avaliação paralela de capacidade volumétrica, pressão, descarga e COP relativo à linha de base
+                    Avaliação paralela de capacidade volumétrica, pressão, descarga e COP relativo à linha de base · {GWP_METHODOLOGY_NOTE}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 adw-no-print">
@@ -1386,6 +1601,7 @@ export const CycleModule: React.FC = () => {
                   >
                     <tr>
                       <th className="px-4 py-2.5 font-semibold">Fluido</th>
+                      <th className="px-3 py-2.5 font-semibold">Status</th>
                       <th className="hidden px-3 py-2.5 font-semibold md:table-cell">Seg. / GWP</th>
                       <th className="px-3 py-2.5 font-semibold text-right">
                         <Sym base="P" sub="evap" /> [{pEvapDisp.unit}]
@@ -1405,6 +1621,12 @@ export const CycleModule: React.FC = () => {
                   <tbody className="font-mono tabular-nums">
                     {screeningRows.map((r) => {
                       const isBase = r.refrigerantId === deferredInput.refrigerantId;
+                      const statusColor =
+                        r.statusLabel === 'Comparável'
+                          ? 'var(--adw-success)'
+                          : r.statusLabel === 'Não suportado'
+                            ? 'var(--adw-error)'
+                            : 'var(--adw-warning)';
                       return (
                         <tr
                           key={r.refrigerantId}
@@ -1416,27 +1638,38 @@ export const CycleModule: React.FC = () => {
                           <td className="px-4 py-2.5 font-sans font-semibold" style={{ color: 'var(--adw-fg)' }}>
                             {r.refrigerantId} {isBase ? '· Base' : ''}
                           </td>
+                          <td className="px-3 py-2.5 font-sans text-[11px] font-semibold" style={{ color: statusColor }}>
+                            {r.statusLabel}
+                          </td>
                           <td className="hidden px-3 py-2.5 md:table-cell" style={{ color: 'var(--adw-fg-muted)' }}>
                             {r.safetyClass} · {r.gwp}
                           </td>
                           <td className="px-3 py-2.5 text-right">
-                            {convertPressureFromBar(r.pEvapBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(pDecimals)}
+                            {r.pEvapBar !== null
+                              ? convertPressureFromBar(r.pEvapBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(pDecimals)
+                              : 'N/D'}
                           </td>
                           <td className="px-3 py-2.5 text-right">
-                            {convertPressureFromBar(r.pCondBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(pDecimals)}
+                            {r.pCondBar !== null
+                              ? convertPressureFromBar(r.pCondBar, unitSystem, pressureBasis, siPressureUnit).value.toFixed(pDecimals)
+                              : 'N/D'}
                           </td>
                           <td className="px-3 py-2.5 text-right font-semibold" style={{ color: 'var(--adw-accent-text)' }}>
-                            {r.copCooling.toFixed(2)}
+                            {r.copCooling !== null ? r.copCooling.toFixed(2) : 'N/D'}
                           </td>
                           <td className="hidden px-3 py-2.5 text-right sm:table-cell">
-                            {r.relativeCopPct.toFixed(0)}%
+                            {r.relativeCopPct !== null ? `${r.relativeCopPct.toFixed(0)}%` : 'N/D'}
                           </td>
-                          <td className="px-3 py-2.5 text-right">{r.volumetricCapacityKJm3.toFixed(0)}</td>
+                          <td className="px-3 py-2.5 text-right">
+                            {r.volumetricCapacityKJm3 !== null ? r.volumetricCapacityKJm3.toFixed(0) : 'N/D'}
+                          </td>
                           <td className="hidden px-3 py-2.5 text-right sm:table-cell">
-                            {r.relativeCapacityPct.toFixed(0)}%
+                            {r.relativeCapacityPct !== null ? `${r.relativeCapacityPct.toFixed(0)}%` : 'N/D'}
                           </td>
                           <td className="px-4 py-2.5 text-right">
-                            {convertTempFromC(r.dischargeTempC, unitSystem).value.toFixed(1)}
+                            {r.dischargeTempC !== null
+                              ? convertTempFromC(r.dischargeTempC, unitSystem).value.toFixed(1)
+                              : 'N/D'}
                           </td>
                         </tr>
                       );

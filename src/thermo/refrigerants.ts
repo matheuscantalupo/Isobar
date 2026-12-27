@@ -12,6 +12,10 @@ import {
 
 export type SafetyClass = 'A1' | 'A2L' | 'A3' | 'B2L';
 
+export const GWP_METHODOLOGY_SOURCE = 'IPCC AR4 (100 anos)';
+export const GWP_METHODOLOGY_NOTE =
+  'Valores GWP₁₀₀ padronizados no IPCC AR4 (horizonte de 100 anos) para compatibilidade regulatória com bases legadas. Edições IPCC AR5/AR6 reportam valores distintos — em particular para HFOs como R1234yf (AR4: 4; AR5/AR6: < 1) e R1234ze(E) (AR4: 7; AR5/AR6: ~1).';
+
 export interface RefrigerantSpec {
   id: string;
   name: string;
@@ -26,6 +30,7 @@ export interface RefrigerantSpec {
   minTempC: number; // Minimum valid temp °C
   safetyClass: SafetyClass;
   gwp: number;
+  gwpSource: string;
   odp: number;
   glideK: number; // Approximate temperature glide at 1 atm
   // Ideal gas heat capacity polynomial Cp_ig [kJ/(kg*K)] = c0 + c1*(T/100) + c2*(T/100)^2
@@ -95,7 +100,7 @@ export interface ThermoState {
   validationNotice?: string;
 }
 
-export const REFRIGERANTS: Record<string, RefrigerantSpec> = {
+const RAW_REFRIGERANTS: Record<string, Omit<RefrigerantSpec, 'gwpSource'>> = {
   R134a: {
     id: 'R134a',
     name: 'R134a (1,1,1,2-Tetrafluoroetano)',
@@ -283,7 +288,8 @@ export const REFRIGERANTS: Record<string, RefrigerantSpec> = {
     cpIg: [0.390, 0.215, -0.015],
     cpLiq0: 1.28,
     category: 'HFO',
-    description: 'HFO de 4ª geração com GWP < 1 para substituição direta de R134a.',
+    description:
+      'HFO de 4ª geração de baixíssimo GWP (AR4: 4; AR5/AR6: < 1) para substituição direta de R134a.',
   },
   R1234ze: {
     id: 'R1234ze',
@@ -560,6 +566,13 @@ export const REFRIGERANTS: Record<string, RefrigerantSpec> = {
   },
 };
 
+export const REFRIGERANTS: Record<string, RefrigerantSpec> = Object.fromEntries(
+  Object.entries(RAW_REFRIGERANTS).map(([id, spec]) => [
+    id,
+    { ...spec, gwpSource: GWP_METHODOLOGY_SOURCE },
+  ])
+);
+
 export const REFRIGERANT_LIST = Object.values(REFRIGERANTS);
 
 const R_UNIVERSAL = 8.314462618; // kJ/(kmol*K)
@@ -670,15 +683,58 @@ export function saturationPressureAndDeriv(
   return { P_bar, dPdT_barK };
 }
 
+export function validateSaturationTemp(spec: RefrigerantSpec, T_C: number): void {
+  if (!Number.isFinite(T_C)) {
+    throw new RangeError(`Temperatura de saturação inválida (não finita) para ${spec.id}.`);
+  }
+  const tCritC = spec.Tc - 273.15;
+  if (T_C >= tCritC) {
+    throw new RangeError(
+      `Temperatura (${T_C.toFixed(2)} °C) igual ou superior à crítica de ${spec.id} (T_crit = ${tCritC.toFixed(2)} °C): não existe equilíbrio líquido-vapor convencional.`
+    );
+  }
+  if (T_C < spec.minTempC) {
+    throw new RangeError(
+      `Temperatura (${T_C.toFixed(2)} °C) abaixo do domínio suportado para ${spec.id} (T_mín = ${spec.minTempC.toFixed(1)} °C).`
+    );
+  }
+}
+
+export function getMinSaturationPressureBar(spec: RefrigerantSpec): number {
+  const pMinEst = saturationPressureAndDeriv(spec, spec.minTempC + 273.15).P_bar;
+  return Math.max(0.01, pMinEst * 0.85);
+}
+
+export function validateSaturationPressure(spec: RefrigerantSpec, P_bar: number): void {
+  if (!Number.isFinite(P_bar)) {
+    throw new RangeError(`Pressão de saturação inválida (não finita) para ${spec.id}.`);
+  }
+  if (P_bar <= 0) {
+    throw new RangeError(
+      `Pressão de saturação inválida (${P_bar} bar) para ${spec.id}: esperado P > 0 bar.`
+    );
+  }
+  if (P_bar >= spec.Pc) {
+    throw new RangeError(
+      `Pressão (${P_bar.toFixed(3)} bar) igual ou superior à crítica de ${spec.id} (P_crit = ${spec.Pc.toFixed(3)} bar): não existe equilíbrio líquido-vapor convencional.`
+    );
+  }
+  const pMinBar = getMinSaturationPressureBar(spec);
+  if (P_bar < pMinBar) {
+    throw new RangeError(
+      `Pressão (${P_bar.toFixed(4)} bar) abaixo do domínio de saturação suportado para ${spec.id} (P_mín ≈ ${pMinBar.toFixed(4)} bar em ${spec.minTempC.toFixed(0)} °C).`
+    );
+  }
+}
+
 export function saturationPressureBar(refId: string, T_C: number): number {
   const spec = getSpec(refId);
+  validateSaturationTemp(spec, T_C);
   if (isCoolPropReady()) {
     const cp = getSaturationAtTempCached(refId, T_C);
     if (cp && !cp.isApproximate) return cp.P_bar;
   }
-  const T_K = T_C + 273.15;
-  if (T_K >= spec.Tc) return spec.Pc;
-  return saturationPressureAndDeriv(spec, T_K).P_bar;
+  return saturationPressureAndDeriv(spec, T_C + 273.15).P_bar;
 }
 
 /**
@@ -686,17 +742,16 @@ export function saturationPressureBar(refId: string, T_C: number): number {
  */
 export function saturationTemperatureC(refId: string, P_bar: number): number {
   const spec = getSpec(refId);
-  if (P_bar >= spec.Pc) return spec.Tc - 273.15;
-  if (P_bar <= 0.01) return spec.minTempC;
+  validateSaturationPressure(spec, P_bar);
 
   if (isCoolPropReady()) {
     const cp = getSaturationAtPressureCached(refId, P_bar);
     if (cp && !cp.isApproximate) return cp.T_C;
   }
 
-  let lo = Math.max(-130, spec.minTempC - 40);
-  let hi = spec.Tc - 273.15 - 0.05;
-  for (let i = 0; i < 48; i++) {
+  let lo = Math.max(-130, spec.minTempC - 10);
+  let hi = spec.Tc - 273.15 - 0.001;
+  for (let i = 0; i < 56; i++) {
     const mid = 0.5 * (lo + hi);
     const pMid = saturationPressureAndDeriv(spec, mid + 273.15).P_bar;
     if (pMid < P_bar) lo = mid;
@@ -744,7 +799,7 @@ function pengRobinsonGas(
   const R_cub = (9 * c2 * c1 - 27 * c0 - 2 * c2 * c2 * c2) / 54;
   const D = Q * Q * Q + R_cub * R_cub;
 
-  let Z = 1;
+  let Z: number;
   if (D >= 0) {
     const sqrtD = Math.sqrt(D);
     const S = Math.cbrt(R_cub + sqrtD);
@@ -859,19 +914,18 @@ function getEngineLabel(engine: ThermoEngineId): string {
 
 function computeFallbackSaturationAtTemp(refId: string, T_C: number): SaturationState {
   const spec = getSpec(refId);
+  validateSaturationTemp(spec, T_C);
   const T_K = T_C + 273.15;
-  const clampedT_K = Math.min(spec.Tc - 0.05, Math.max(130, T_K));
-  const clampedT_C = clampedT_K - 273.15;
 
-  const { P_bar, dPdT_barK } = saturationPressureAndDeriv(spec, clampedT_K);
-  const rhof = saturatedLiquidDensity(spec, clampedT_K);
+  const { P_bar, dPdT_barK } = saturationPressureAndDeriv(spec, T_K);
+  const rhof = saturatedLiquidDensity(spec, T_K);
   const vf = 1 / rhof;
 
-  const prVap = pengRobinsonGas(spec, clampedT_K, P_bar, 'vapor');
+  const prVap = pengRobinsonGas(spec, T_K, P_bar, 'vapor');
   const vg = Math.max(vf * 1.02, prVap.v);
   const rhog = 1 / vg;
 
-  const hfg = Math.max(0, clampedT_K * (vg - vf) * dPdT_barK * 100);
+  const hfg = Math.max(0, T_K * (vg - vf) * dPdT_barK * 100);
   const T_ref = 273.15;
   const cpLiqAt = (Tk: number) => {
     const tr = Math.min(0.985, Tk / spec.Tc);
@@ -881,7 +935,7 @@ function computeFallbackSaturationAtTemp(refId: string, T_C: number): Saturation
   };
 
   const steps = 8;
-  const dt = (clampedT_K - T_ref) / steps;
+  const dt = (T_K - T_ref) / steps;
   let dh_liq = 0;
   let ds_liq = 0;
   for (let i = 0; i < steps; i++) {
@@ -899,17 +953,17 @@ function computeFallbackSaturationAtTemp(refId: string, T_C: number): Saturation
   const hf = 200.0 + dh_liq + vf * (P_bar - P_ref) * 100 * 0.15;
   const sf = 1.0 + ds_liq;
   const hg = hf + hfg;
-  const sg = sf + hfg / clampedT_K;
+  const sg = sf + hfg / T_K;
 
-  const liqEst = estimateTransportProps('liquid', clampedT_K, spec);
-  const vapEst = estimateTransportProps('vapor', clampedT_K, spec);
+  const liqEst = estimateTransportProps('liquid', T_K, spec);
+  const vapEst = estimateTransportProps('vapor', T_K, spec);
 
   return {
-    T_C: clampedT_C,
-    T_K: clampedT_K,
+    T_C,
+    T_K,
     P_bar,
-    T_bubble_C: clampedT_C,
-    T_dew_C: clampedT_C + spec.glideK,
+    T_bubble_C: T_C,
+    T_dew_C: T_C + spec.glideK,
     glideK: spec.glideK,
     hf,
     hg,
@@ -920,8 +974,8 @@ function computeFallbackSaturationAtTemp(refId: string, T_C: number): Saturation
     vg,
     rhof,
     rhog,
-    cpLiq: cpLiqAt(clampedT_K),
-    cpVap: cpIdealGas(spec, clampedT_K),
+    cpLiq: cpLiqAt(T_K),
+    cpVap: cpIdealGas(spec, T_K),
     muLiqPaS: liqEst.muPaS,
     muVapPaS: vapEst.muPaS,
     kLiqWMK: liqEst.kWMK,
@@ -936,15 +990,15 @@ function computeFallbackSaturationAtTemp(refId: string, T_C: number): Saturation
 }
 
 function getSaturationAtTempCached(refId: string, T_C: number): SaturationState {
+  const spec = getSpec(refId);
+  validateSaturationTemp(spec, T_C);
+
   const key = `${refId}:${T_C.toFixed(4)}:${isCoolPropReady() ? 'cp' : 'alt'}`;
   const hit = SAT_TEMP_CACHE.get(key);
   if (hit) return hit;
 
-  const spec = getSpec(refId);
-  const clampedT_C = Math.min(spec.Tc - 273.15 - 0.15, Math.max(-130, T_C));
-
   if (isCoolPropReady()) {
-    const cp = cpSaturationAtTemp(refId, clampedT_C);
+    const cp = cpSaturationAtTemp(refId, T_C);
     if (cp) {
       const liqEst = estimateTransportProps('liquid', cp.T_K, spec);
       const vapEst = estimateTransportProps('vapor', cp.T_K, spec);
@@ -966,18 +1020,20 @@ function getSaturationAtTempCached(refId: string, T_C: number): SaturationState 
     }
   }
 
-  const fb = computeFallbackSaturationAtTemp(refId, clampedT_C);
+  const fb = computeFallbackSaturationAtTemp(refId, T_C);
   SAT_TEMP_CACHE.set(key, fb);
   return fb;
 }
 
 function getSaturationAtPressureCached(refId: string, P_bar: number): SaturationState {
+  const spec = getSpec(refId);
+  validateSaturationPressure(spec, P_bar);
+
   const key = `${refId}:${P_bar.toFixed(5)}:${isCoolPropReady() ? 'cp' : 'alt'}`;
   const hit = SAT_PRES_CACHE.get(key);
   if (hit) return hit;
 
-  const spec = getSpec(refId);
-  if (isCoolPropReady() && P_bar < spec.Pc) {
+  if (isCoolPropReady()) {
     const cp = cpSaturationAtPressure(refId, P_bar);
     if (cp) {
       const liqEst = estimateTransportProps('liquid', cp.T_K, spec);
@@ -1000,23 +1056,16 @@ function getSaturationAtPressureCached(refId: string, P_bar: number): Saturation
     }
   }
 
-  // Fallback bisection
-  let T_C: number;
-  if (P_bar >= spec.Pc) {
-    T_C = spec.Tc - 273.15 - 0.1;
-  } else if (P_bar <= 0.01) {
-    T_C = spec.minTempC;
-  } else {
-    let lo = Math.max(-130, spec.minTempC - 40);
-    let hi = spec.Tc - 273.15 - 0.05;
-    for (let i = 0; i < 48; i++) {
-      const mid = 0.5 * (lo + hi);
-      const pMid = saturationPressureAndDeriv(spec, mid + 273.15).P_bar;
-      if (pMid < P_bar) lo = mid;
-      else hi = mid;
-    }
-    T_C = 0.5 * (lo + hi);
+  // Fallback bisection strictly within subcritical validated domain
+  let lo = spec.minTempC;
+  let hi = spec.Tc - 273.15 - 0.001;
+  for (let i = 0; i < 56; i++) {
+    const mid = 0.5 * (lo + hi);
+    const pMid = saturationPressureAndDeriv(spec, mid + 273.15).P_bar;
+    if (pMid < P_bar) lo = mid;
+    else hi = mid;
   }
+  const T_C = 0.5 * (lo + hi);
   const fb = computeFallbackSaturationAtTemp(refId, T_C);
   SAT_PRES_CACHE.set(key, fb);
   return fb;
@@ -1392,7 +1441,10 @@ export function getStateFromPs(refId: string, P_bar: number, s_target: number): 
  * Property evaluation in two-phase region from (T_C, x)
  */
 export function getTwoPhaseAtTx(refId: string, T_C: number, x: number): ThermoState {
-  const clampedX = Math.max(0, Math.min(1, x));
+  if (!Number.isFinite(x) || x < 0 || x > 1) {
+    throw new RangeError(`Título de vapor inválido (${x}): esperado valor finito entre 0 e 1.`);
+  }
+  const clampedX = x;
   const sat = getSaturationAtTemp(refId, T_C);
   if (isCoolPropReady()) {
     const hTarget = sat.hf + clampedX * sat.hfg;
@@ -1533,36 +1585,58 @@ export function generateIsothermPh(
   const spec = getSpec(refId);
   const compat = getFluidCompatibility(refId);
   const isMix = compat.modelType === 'predefined_mixture_heos';
+  const minSatP = getMinSaturationPressureBar(spec) * 1.01;
+  const pLower = Math.max(pMin, minSatP);
   const T_K = T_C + 273.15;
   const pts: Array<{ h: number; P_bar: number }> = [];
 
-  if (T_K < spec.Tc - 2.0) {
-    const sat = getSaturationAtTemp(refId, T_C);
-    const satDew = isMix && isCoolPropReady() ? getSaturationAtTemp(refId, T_C) : sat;
-    const pDew = satDew.P_bar;
-    const vapSteps = isMix ? 5 : 10;
-    for (let i = 0; i <= vapSteps; i++) {
-      const p = pMin * Math.pow(pDew / pMin, i / vapSteps);
-      if (i === vapSteps) {
-        pts.push({ h: sat.hg, P_bar: sat.P_bar });
-      } else {
-        const st = getStateFromPT(refId, p, T_C);
-        pts.push({ h: st.h, P_bar: p });
+  if (T_C >= spec.minTempC && T_K < spec.Tc - 2.0) {
+    try {
+      const sat = getSaturationAtTemp(refId, T_C);
+      const satDew = isMix && isCoolPropReady() ? getSaturationAtTemp(refId, T_C) : sat;
+      const pDew = satDew.P_bar;
+      if (pLower < pDew) {
+        const vapSteps = isMix ? 5 : 10;
+        for (let i = 0; i <= vapSteps; i++) {
+          const p = pLower * Math.pow(pDew / pLower, i / vapSteps);
+          if (i === vapSteps) {
+            pts.push({ h: sat.hg, P_bar: sat.P_bar });
+          } else {
+            try {
+              const st = getStateFromPT(refId, p, T_C);
+              pts.push({ h: st.h, P_bar: p });
+            } catch {
+              // Skip out-of-domain sample near boundary padding
+            }
+          }
+        }
       }
-    }
-    pts.push({ h: sat.hf, P_bar: sat.P_bar });
-    const liqSteps = isMix ? 3 : 5;
-    for (let i = 1; i <= liqSteps; i++) {
-      const p = sat.P_bar * Math.pow(pMax / sat.P_bar, i / liqSteps);
-      const st = getStateFromPT(refId, p, T_C);
-      pts.push({ h: st.h, P_bar: p });
+      pts.push({ h: sat.hf, P_bar: sat.P_bar });
+      if (pMax > sat.P_bar) {
+        const liqSteps = isMix ? 3 : 5;
+        for (let i = 1; i <= liqSteps; i++) {
+          const p = sat.P_bar * Math.pow(pMax / sat.P_bar, i / liqSteps);
+          try {
+            const st = getStateFromPT(refId, p, T_C);
+            pts.push({ h: st.h, P_bar: p });
+          } catch {
+            // Skip out-of-domain sample
+          }
+        }
+      }
+    } catch {
+      // Skip isotherm if T_C falls outside saturation domain
     }
   } else {
     const steps = isMix ? 10 : 18;
     for (let i = 0; i <= steps; i++) {
-      const p = pMin * Math.pow(pMax / pMin, i / steps);
-      const st = getStateFromPT(refId, p, T_C);
-      pts.push({ h: st.h, P_bar: p });
+      const p = pLower * Math.pow(Math.max(pLower * 1.05, pMax) / pLower, i / steps);
+      try {
+        const st = getStateFromPT(refId, p, T_C);
+        pts.push({ h: st.h, P_bar: p });
+      } catch {
+        // Skip out-of-domain sample
+      }
     }
   }
 
@@ -1583,14 +1657,22 @@ export function generateIsentropePh(
   const cached = ISENTROPE_CACHE.get(key);
   if (cached) return cached;
 
+  const spec = getSpec(refId);
   const compat = getFluidCompatibility(refId);
+  const minSatP = getMinSaturationPressureBar(spec) * 1.01;
+  const pLower = Math.max(pMin, minSatP);
+  const pUpper = Math.max(pLower * 1.05, pMax);
   const steps = compat.modelType === 'predefined_mixture_heos' ? 8 : 14;
   const pts: Array<{ h: number; P_bar: number }> = [];
   for (let i = 0; i <= steps; i++) {
-    const p = pMin * Math.pow(pMax / pMin, i / steps);
-    const st = getStateFromPs(refId, p, sTarget);
-    if (Number.isFinite(st.h) && Number.isFinite(p)) {
-      pts.push({ h: st.h, P_bar: p });
+    const p = pLower * Math.pow(pUpper / pLower, i / steps);
+    try {
+      const st = getStateFromPs(refId, p, sTarget);
+      if (Number.isFinite(st.h) && Number.isFinite(p)) {
+        pts.push({ h: st.h, P_bar: p });
+      }
+    } catch {
+      // Skip out-of-domain boundary points
     }
   }
   ISENTROPE_CACHE.set(key, pts);
@@ -1613,32 +1695,49 @@ export function generateIsobarTs(
   const spec = getSpec(refId);
   const compat = getFluidCompatibility(refId);
   const isMix = compat.modelType === 'predefined_mixture_heos';
+  const minSatP = getMinSaturationPressureBar(spec) * 1.01;
   const pts: Array<{ s: number; T_C: number }> = [];
 
-  if (P_bar < spec.Pc * 0.96) {
-    const sat = getSaturationAtPressure(refId, P_bar);
-    const tBub = sat.T_bubble_C ?? sat.T_C;
-    const tDew = sat.T_dew_C ?? sat.T_C;
-    const subSteps = isMix ? 3 : 5;
-    for (let i = 0; i < subSteps; i++) {
-      const t = tMin + (i / subSteps) * Math.max(1, tBub - tMin);
-      const st = getStateFromPT(refId, P_bar, t);
-      pts.push({ s: st.s, T_C: t });
+  if (P_bar >= minSatP && P_bar < spec.Pc * 0.96) {
+    try {
+      const sat = getSaturationAtPressure(refId, P_bar);
+      const tBub = sat.T_bubble_C ?? sat.T_C;
+      const tDew = sat.T_dew_C ?? sat.T_C;
+      const subSteps = isMix ? 3 : 5;
+      for (let i = 0; i < subSteps; i++) {
+        const t = tMin + (i / subSteps) * Math.max(1, tBub - tMin);
+        try {
+          const st = getStateFromPT(refId, P_bar, t);
+          pts.push({ s: st.s, T_C: t });
+        } catch {
+          // Skip out-of-domain point
+        }
+      }
+      pts.push({ s: sat.sf, T_C: tBub });
+      pts.push({ s: sat.sg, T_C: tDew });
+      const supSteps = isMix ? 5 : 8;
+      for (let i = 1; i <= supSteps; i++) {
+        const t = tDew + (i / supSteps) * Math.max(5, tMax - tDew);
+        try {
+          const st = getStateFromPT(refId, P_bar, t);
+          pts.push({ s: st.s, T_C: t });
+        } catch {
+          // Skip out-of-domain point
+        }
+      }
+    } catch {
+      // Fall through cleanly if pressure is out of saturation bounds
     }
-    pts.push({ s: sat.sf, T_C: tBub });
-    pts.push({ s: sat.sg, T_C: tDew });
-    const supSteps = isMix ? 5 : 8;
-    for (let i = 1; i <= supSteps; i++) {
-      const t = tDew + (i / supSteps) * Math.max(5, tMax - tDew);
-      const st = getStateFromPT(refId, P_bar, t);
-      pts.push({ s: st.s, T_C: t });
-    }
-  } else {
+  } else if (P_bar >= minSatP) {
     const steps = isMix ? 10 : 16;
     for (let i = 0; i <= steps; i++) {
       const t = tMin + (i / steps) * (tMax - tMin);
-      const st = getStateFromPT(refId, P_bar, t);
-      pts.push({ s: st.s, T_C: t });
+      try {
+        const st = getStateFromPT(refId, P_bar, t);
+        pts.push({ s: st.s, T_C: t });
+      } catch {
+        // Skip out-of-domain point
+      }
     }
   }
 
@@ -1690,11 +1789,12 @@ export function getSaturationBubbleDew(
   tMidC: number
 ): BubbleDewResult {
   const spec = getSpec(refId);
+  validateSaturationTemp(spec, tMidC);
   const compat = getFluidCompatibility(refId);
 
   if (isCoolPropReady()) {
-    // At low/mid glide, start from T_bubble estimate and evaluate real PQ(Q=0) & PQ(Q=1)
-    const satSeed = getSaturationAtTemp(refId, tMidC - spec.glideK * 0.5);
+    const seedT = Math.max(spec.minTempC, tMidC - spec.glideK * 0.5);
+    const satSeed = getSaturationAtTemp(refId, seedT);
     const satP = getSaturationAtPressure(refId, satSeed.P_bar);
     const bubbleC = satP.T_bubble_C ?? satP.T_C;
     const dewC = satP.T_dew_C ?? satP.T_C;

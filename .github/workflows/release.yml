@@ -1,0 +1,118 @@
+name: Release & Conditional Pages
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release-linux:
+    name: Build & Publish Official Release Assets
+    permissions:
+      contents: write
+    # Fixado em ubuntu-22.04 para garantir GLIBC <= 2.34; migrar para container isolado
+    # equivalente antes da descontinuação prevista dos runners ubuntu-22.04.
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.x'
+          cache: npm
+
+      - name: Verify tag matches package.json version
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="${GITHUB_REF_NAME#v}"
+          test "$TAG" = "$VERSION"
+
+      - name: Install dependencies & run checks
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npm audit --omit=dev --audit-level=high
+          npm run typecheck
+          npm run lint
+          npm test
+
+      - name: Build desktop & web bundles
+        run: |
+          npm run build:desktop
+          npm run build:web
+
+      - name: Run Playwright E2E suite (no artifacts uploaded)
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+
+      - name: Install Linux C/AppImage packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc libc6-dev squashfs-tools desktop-file-utils binutils
+
+      - name: Package & verify AppImage, reproducible source ZIP & SHA256SUMS
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          bash appimage/build-appimage.sh
+          file ".appimage-out/Isobar-${VERSION}-x86_64.AppImage"
+          TMP_EXT=$(mktemp -d)
+          (cd "$TMP_EXT" && "${{ github.workspace }}/.appimage-out/Isobar-${VERSION}-x86_64.AppImage" --appimage-extract >/dev/null)
+          test -x "$TMP_EXT/squashfs-root/AppRun"
+          test -f "$TMP_EXT/squashfs-root/isobar.desktop"
+          test -f "$TMP_EXT/squashfs-root/isobar.png"
+          test -x "$TMP_EXT/squashfs-root/usr/bin/isobar-server"
+          test -x "$TMP_EXT/squashfs-root/usr/bin/isobar-webview"
+          test -d "$TMP_EXT/squashfs-root/usr/share/doc/isobar/licenses"
+          test -f "$TMP_EXT/squashfs-root/usr/share/isobar/dist/wasm/coolprop.wasm"
+          test -f "$TMP_EXT/squashfs-root/usr/share/isobar/dist/fonts/DejaVuSans.ttf"
+          rm -rf "$TMP_EXT"
+          npm run package:source
+          (cd .appimage-out && sha256sum "Isobar-${VERSION}-x86_64.AppImage" "Isobar-${VERSION}-source.zip" > "Isobar-${VERSION}-SHA256SUMS.txt")
+
+      - name: Upload release assets (draft by default for owner review)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          gh release create "$GITHUB_REF_NAME" \
+            --draft \
+            --title "Isobar ${VERSION}" \
+            --generate-notes \
+            ".appimage-out/Isobar-${VERSION}-x86_64.AppImage" \
+            ".appimage-out/Isobar-${VERSION}-source.zip" \
+            ".appimage-out/Isobar-${VERSION}-SHA256SUMS.txt"
+
+      - name: Upload Web PWA artifact (1-day retention, only when ENABLE_PAGES=true)
+        if: vars.ENABLE_PAGES == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-web
+          retention-days: 1
+
+  deploy-pages:
+    name: Deploy Web PWA to GitHub Pages
+    needs: release-linux
+    if: vars.ENABLE_PAGES == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { formatSciPlainText } from '../components/MathText';
+import { drawRichText } from './pdfRichText';
 import { ModuleTab, SavedCycleScenario } from '../context/EngineeringContext';
 import { CoolPropRuntimeStatus } from '../thermo/coolpropEngine';
 import { MODULE_FUNDAMENTALS } from '../thermo/references';
@@ -10,6 +10,8 @@ import {
   UnitSystem,
   getPressureUnitLabel,
 } from '../thermo/units';
+import { GWP_METHODOLOGY_SOURCE } from '../thermo/refrigerants';
+import { ISOBAR_VERSION } from '../version';
 
 export interface CapturedChartPng {
   title: string;
@@ -226,6 +228,7 @@ function scrapeActiveDomData(): {
   for (const card of cards) {
     const tiles = Array.from(card.querySelectorAll('div'));
     for (const tile of tiles) {
+      if (tile.querySelector('table, h2, h3, h4, svg, button')) continue;
       if (tile.children.length < 2 || tile.children.length > 4) continue;
       const first = tile.children[0]?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
       const second = tile.children[1]?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
@@ -235,6 +238,7 @@ function scrapeActiveDomData(): {
         first.length <= 42 &&
         second.length <= 48 &&
         !first.includes('\n') &&
+        !first.includes('→') &&
         /[0-9]/.test(second) &&
         !seenKpi.has(first)
       ) {
@@ -313,36 +317,56 @@ function scrapeActiveDomData(): {
   };
 }
 
-function sanitizePdfText(text: string): string {
-  // jsPDF standard Helvetica supports Latin-1 (ISO-8859-1); normalize subscripts and Greek/math symbols cleanly
-  return formatSciPlainText(text)
-    .replace(/₁/g, '1')
-    .replace(/₂/g, '2')
-    .replace(/₃/g, '3')
-    .replace(/₀/g, '0')
-    .replace(/₄/g, '4')
-    .replace(/₅/g, '5')
-    .replace(/₆/g, '6')
-    .replace(/₇/g, '7')
-    .replace(/₈/g, '8')
-    .replace(/₉/g, '9')
-    .replace(/ṁ/g, 'dm/dt')
-    .replace(/η/g, 'eta')
-    .replace(/Δ/g, 'Delta ')
-    .replace(/ρ/g, 'rho')
-    .replace(/μ/g, 'mu')
-    .replace(/φ/g, 'UR')
-    .replace(/ε/g, 'eps')
-    .replace(/≥/g, '>=')
-    .replace(/≤/g, '<=')
-    .replace(/−/g, '-')
-    .replace(/·/g, ' * ')
-    .replace(/√/g, 'sqrt')
-    .replace(/∝/g, '~')
-    .replace(/∈/g, 'em')
-    .replace(/→/g, '->')
-    .replace(/↔/g, '<->');
+let cachedFontRegularB64: string | null = null;
+let cachedFontBoldB64: string | null = null;
+
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
 }
+
+function resolveFontsBaseUrl(): string {
+  try {
+    const base = (import.meta as { env?: Record<string, string | undefined> }).env?.BASE_URL;
+    if (typeof base === 'string' && base.length > 0) {
+      return `${base.endsWith('/') ? base : `${base}/`}fonts/`;
+    }
+  } catch {
+    /* ignore */
+  }
+  return '/fonts/';
+}
+
+async function tryEmbedUnicodeFonts(pdf: jsPDF): Promise<'DejaVuSans' | 'helvetica'> {
+  try {
+    const baseUrl = resolveFontsBaseUrl();
+    if (!cachedFontRegularB64) {
+      const res = await fetch(`${baseUrl}DejaVuSans.ttf`);
+      if (!res.ok) return 'helvetica';
+      cachedFontRegularB64 = arrayBufferToBase64(await res.arrayBuffer());
+    }
+    if (!cachedFontBoldB64) {
+      const res = await fetch(`${baseUrl}DejaVuSans-Bold.ttf`);
+      if (!res.ok) return 'helvetica';
+      cachedFontBoldB64 = arrayBufferToBase64(await res.arrayBuffer());
+    }
+    pdf.addFileToVFS('DejaVuSans.ttf', cachedFontRegularB64);
+    pdf.addFont('DejaVuSans.ttf', 'DejaVuSans', 'normal');
+    pdf.addFileToVFS('DejaVuSans-Bold.ttf', cachedFontBoldB64);
+    pdf.addFont('DejaVuSans-Bold.ttf', 'DejaVuSans', 'bold');
+    pdf.setFont('DejaVuSans', 'normal');
+    return 'DejaVuSans';
+  } catch {
+    return 'helvetica';
+  }
+}
+
+export { tokenizeScientificText } from './pdfRichText';
 
 export async function generateTechnicalPdfReport(
   options: TechnicalPdfReportOptions
@@ -360,6 +384,22 @@ export async function generateTechnicalPdfReport(
     compress: true,
   });
 
+  const fontFamily = await tryEmbedUnicodeFonts(pdf);
+  const drawText = (
+    text: string,
+    xPos: number,
+    yPos: number,
+    fontSizePt: number,
+    fontStyle: 'normal' | 'bold' = 'normal',
+    opts?: { maxWidthMm?: number; lineHeightMm?: number; align?: 'left' | 'right' | 'center'; maxLines?: number }
+  ) =>
+    drawRichText(pdf, text, xPos, yPos, {
+      fontFamily,
+      fontStyle,
+      fontSizePt,
+      ...opts,
+    });
+
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
   const marginX = 16;
@@ -370,19 +410,17 @@ export async function generateTechnicalPdfReport(
     pdf.setFillColor(28, 113, 216);
     pdf.rect(0, 0, pageW, 20, 'F');
     pdf.setTextColor(255, 255, 255);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(13);
-    pdf.text(sanitizePdfText(options.reportTitle || 'ISOBAR 2.1.2-RC.2 — RELATÓRIO TÉCNICO'), marginX, 9.5);
-
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8.5);
-    pdf.text(
-      sanitizePdfText(`Módulo: ${options.moduleTitle}`),
+    drawText(
+      options.reportTitle || `ISOBAR ${ISOBAR_VERSION.toUpperCase()} — RELATÓRIO TÉCNICO`,
       marginX,
-      15.5
+      9.5,
+      12.5,
+      'bold'
     );
+
+    drawText(`Módulo: ${options.moduleTitle}`, marginX, 15.5, 8.2, 'normal');
     const stamp = new Date().toLocaleString('pt-BR');
-    pdf.text(sanitizePdfText(`Emitido em ${stamp}`), pageW - marginX, 15.5, {
+    drawText(`Emitido em ${stamp}`, pageW - marginX, 15.5, 8.2, 'normal', {
       align: 'right',
     });
     y = 28;
@@ -403,10 +441,8 @@ export async function generateTechnicalPdfReport(
     pdf.setLineWidth(0.55);
     pdf.line(marginX, y, marginX + contentW, y);
     y += 5;
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(11);
     pdf.setTextColor(26, 95, 180);
-    pdf.text(sanitizePdfText(title), marginX, y);
+    drawText(title, marginX, y, 10.5, 'bold');
     y += 5.5;
     pdf.setTextColor(15, 23, 42);
   };
@@ -424,17 +460,18 @@ export async function generateTechnicalPdfReport(
         pdf.setDrawColor(226, 232, 240);
         pdf.roundedRect(x, y, colW, 8.5, 1.5, 1.5, 'FD');
 
-        pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(7.5);
         pdf.setTextColor(71, 85, 105);
-        const kLines = pdf.splitTextToSize(sanitizePdfText(item[0]), colW * 0.56);
-        pdf.text(kLines[0] ?? '', x + 2.5, y + 5.2);
+        drawText(item[0], x + 2.5, y + 5.2, 7.2, 'normal', {
+          maxWidthMm: colW * 0.56,
+          maxLines: 1,
+        });
 
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(8.2);
         pdf.setTextColor(15, 23, 42);
-        const vLines = pdf.splitTextToSize(sanitizePdfText(item[1]), colW * 0.42);
-        pdf.text(vLines[0] ?? '', x + colW - 2.5, y + 5.2, { align: 'right' });
+        drawText(item[1], x + colW - 2.5, y + 5.2, 7.9, 'bold', {
+          maxWidthMm: colW * 0.42,
+          align: 'right',
+          maxLines: 1,
+        });
       }
       y += 10.2;
     }
@@ -442,51 +479,78 @@ export async function generateTechnicalPdfReport(
 
   const drawTable = (title: string, headers: string[], rows: string[][]) => {
     if (headers.length === 0 || rows.length === 0) return;
-    ensureSpace(18);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(9.5);
+    ensureSpace(22);
+    y += 3;
     pdf.setTextColor(30, 41, 59);
-    pdf.text(sanitizePdfText(title), marginX, y);
-    y += 4;
+    drawText(title, marginX, y, 9.2, 'bold');
+    y += 4.5;
 
-    const colCount = headers.length;
-    const colW = contentW / colCount;
-    const rowH = 6.5;
+    const weights = headers.map((h, idx) => {
+      const maxChars = Math.max(
+        h.length,
+        ...rows.slice(0, 20).map((r) => (r[idx] ?? '').length)
+      );
+      return Math.min(34, Math.max(7, maxChars));
+    });
+    const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+    const colWidths = weights.map((w) => (w / totalWeight) * contentW);
+    const colOffsets: number[] = [];
+    let runningX = marginX;
+    for (const cw of colWidths) {
+      colOffsets.push(runningX);
+      runningX += cw;
+    }
+
+    const headerRowH = 6.5;
 
     const drawHeaderRow = () => {
       pdf.setFillColor(232, 241, 252);
       pdf.setDrawColor(203, 213, 225);
-      pdf.rect(marginX, y, contentW, rowH, 'FD');
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(7.4);
+      pdf.rect(marginX, y, contentW, headerRowH, 'FD');
       pdf.setTextColor(26, 95, 180);
       headers.forEach((h, idx) => {
-        const cellX = marginX + idx * colW + 1.5;
-        const txt = pdf.splitTextToSize(sanitizePdfText(h), colW - 3)[0] ?? '';
-        pdf.text(txt, cellX, y + 4.4);
+        const cellX = colOffsets[idx] + 1.4;
+        drawText(h, cellX, y + 4.3, 6.9, 'bold', {
+          maxWidthMm: colWidths[idx] - 2.8,
+          maxLines: 1,
+        });
       });
-      y += rowH;
+      y += headerRowH;
     };
 
     drawHeaderRow();
 
     rows.forEach((row, rIdx) => {
+      const estimatedLines = Math.max(
+        1,
+        ...headers.map((_h, idx) => {
+          const text = row[idx] ?? '';
+          const charsPerLine = Math.max(8, Math.floor((colWidths[idx] - 2.8) / 1.35));
+          return Math.min(2, Math.ceil(text.length / charsPerLine));
+        })
+      );
+      const rowH = estimatedLines > 1 ? 9.8 : 6.5;
       if (y + rowH > pageH - 18) {
         pdf.addPage();
         drawPageHeader();
         drawHeaderRow();
       }
-      pdf.setFillColor(rIdx % 2 === 0 ? 255 : 248, rIdx % 2 === 0 ? 255 : 250, rIdx % 2 === 0 ? 255 : 252);
+      pdf.setFillColor(
+        rIdx % 2 === 0 ? 255 : 248,
+        rIdx % 2 === 0 ? 255 : 250,
+        rIdx % 2 === 0 ? 255 : 252
+      );
       pdf.setDrawColor(226, 232, 240);
       pdf.rect(marginX, y, contentW, rowH, 'FD');
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(7.2);
       pdf.setTextColor(15, 23, 42);
       headers.forEach((_h, idx) => {
-        const cellX = marginX + idx * colW + 1.5;
+        const cellX = colOffsets[idx] + 1.4;
         const raw = row[idx] ?? '';
-        const txt = pdf.splitTextToSize(sanitizePdfText(raw), colW - 3)[0] ?? '';
-        pdf.text(txt, cellX, y + 4.4);
+        drawText(raw, cellX, y + 4.2, 6.8, 'normal', {
+          maxWidthMm: colWidths[idx] - 2.8,
+          lineHeightMm: 3.4,
+          maxLines: 2,
+        });
       });
       y += rowH;
     });
@@ -496,12 +560,12 @@ export async function generateTechnicalPdfReport(
   drawPageHeader();
 
   // Subtitle intro
-  pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(9);
   pdf.setTextColor(71, 85, 105);
-  const subLines = pdf.splitTextToSize(sanitizePdfText(options.moduleSubtitle), contentW);
-  pdf.text(subLines, marginX, y);
-  y += subLines.length * 4.5 + 3;
+  const subRes = drawText(options.moduleSubtitle, marginX, y, 8.8, 'normal', {
+    maxWidthMm: contentW,
+    lineHeightMm: 4.5,
+  });
+  y += subRes.lineCount * 4.5 + 3;
 
   // 1. Metadata & Parameters
   if (options.sections.includeMetadataAndParams) {
@@ -513,7 +577,7 @@ export async function generateTechnicalPdfReport(
     );
     drawKeyValueGrid([
       ['Projeto / Unidade', options.projectName || 'Não especificado'],
-      ['Responsável Técnico', options.authorName || 'Engenharia / Isobar 2.1.2-rc.2'],
+      ['Responsável Técnico', options.authorName || `Engenharia / Isobar ${ISOBAR_VERSION}`],
       ['Sistema de Unidades', `${options.unitSystem} (${pUnitLabel})`],
       ['Datum Entalpia / Entropia', options.enthalpyDatum === 'IIR' ? 'IIR (0 °C)' : 'ASHRAE (-40 °C)'],
       [
@@ -522,20 +586,19 @@ export async function generateTechnicalPdfReport(
           ? `CoolProp ${options.coolpropStatus.version ?? '8.0'} (HEOS offline)`
           : 'Correlação Alternativa (CoolProp indisponível)',
       ],
-      ['Cenários XDG Salvos', `${options.savedScenarios.length} cenário(s)`],
+      ['Base GWP', GWP_METHODOLOGY_SOURCE],
+      ['Cenários Salvos', `${options.savedScenarios.length} cenário(s)`],
     ]);
 
     if (options.notes.trim()) {
       ensureSpace(16);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(8.5);
-      pdf.text('Observações Técnicas:', marginX, y);
+      drawText('Observações Técnicas:', marginX, y, 8.2, 'bold');
       y += 4.5;
-      pdf.setFont('helvetica', 'normal');
-      const noteLines = pdf.splitTextToSize(sanitizePdfText(options.notes.trim()), contentW);
-      ensureSpace(noteLines.length * 4.2 + 4);
-      pdf.text(noteLines, marginX, y);
-      y += noteLines.length * 4.2 + 3;
+      const noteRes = drawText(options.notes.trim(), marginX, y, 8.2, 'normal', {
+        maxWidthMm: contentW,
+        lineHeightMm: 4.2,
+      });
+      y += noteRes.lineCount * 4.2 + 3;
     }
 
     if (scraped.inputs.length > 0) {
@@ -556,6 +619,9 @@ export async function generateTechnicalPdfReport(
 
   // 3. Embedded Charts
   if (options.sections.includeCharts && charts.length > 0) {
+    const firstChart = charts[0];
+    const firstDrawH = Math.min(110, contentW * (firstChart.heightPx / Math.max(1, firstChart.widthPx)));
+    ensureSpace(Math.min(120, firstDrawH + 28));
     drawSectionHeading('3. Gráficos & Diagramas Capturados');
     for (const ch of charts) {
       const maxImgW = contentW;
@@ -563,10 +629,8 @@ export async function generateTechnicalPdfReport(
       const drawW = maxImgW;
       const drawH = Math.min(110, drawW * aspect);
       ensureSpace(drawH + 14);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(8.8);
       pdf.setTextColor(30, 41, 59);
-      pdf.text(sanitizePdfText(ch.title), marginX, y);
+      drawText(ch.title, marginX, y, 8.5, 'bold', { maxWidthMm: contentW, maxLines: 1 });
       y += 3.5;
       pdf.setDrawColor(203, 213, 225);
       pdf.rect(marginX, y, drawW, drawH);
@@ -580,76 +644,82 @@ export async function generateTechnicalPdfReport(
     drawSectionHeading('4. Alertas, Hipóteses & Limites de Validade');
 
     if (scraped.alerts.length > 0) {
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(8.5);
       pdf.setTextColor(161, 98, 7);
-      pdf.text('Alertas e Condições Sinalizadas na Execução:', marginX, y);
+      drawText('Alertas e Condições Sinalizadas na Execução:', marginX, y, 8.2, 'bold');
       y += 4.5;
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(8.2);
       pdf.setTextColor(15, 23, 42);
       for (const a of scraped.alerts) {
-        const lines = pdf.splitTextToSize(sanitizePdfText(`• ${a}`), contentW);
-        ensureSpace(lines.length * 4 + 2);
-        pdf.text(lines, marginX, y);
-        y += lines.length * 4 + 1.5;
+        ensureSpace(10);
+        const res = drawText(`• ${a}`, marginX, y, 7.9, 'normal', {
+          maxWidthMm: contentW,
+          lineHeightMm: 4.1,
+        });
+        y += res.lineCount * 4.1 + 1.5;
       }
       y += 2;
     }
 
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(8.5);
     pdf.setTextColor(30, 41, 59);
-    pdf.text('Hipóteses de Modelagem:', marginX, y);
+    drawText('Hipóteses de Modelagem:', marginX, y, 8.2, 'bold');
     y += 4.5;
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8.2);
     for (const h of docRef.hypotheses) {
-      const lines = pdf.splitTextToSize(sanitizePdfText(`• ${h}`), contentW);
-      ensureSpace(lines.length * 4 + 2);
-      pdf.text(lines, marginX, y);
-      y += lines.length * 4 + 1.5;
+      ensureSpace(10);
+      const res = drawText(`• ${h}`, marginX, y, 7.9, 'normal', {
+        maxWidthMm: contentW,
+        lineHeightMm: 4.1,
+      });
+      y += res.lineCount * 4.1 + 1.5;
     }
 
     y += 2;
     ensureSpace(10);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(8.5);
-    pdf.text('Limites de Validade:', marginX, y);
+    drawText('Limites de Validade:', marginX, y, 8.2, 'bold');
     y += 4.5;
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8.2);
     for (const lim of docRef.validityLimits) {
-      const lines = pdf.splitTextToSize(sanitizePdfText(`• ${lim}`), contentW);
-      ensureSpace(lines.length * 4 + 2);
-      pdf.text(lines, marginX, y);
-      y += lines.length * 4 + 1.5;
+      ensureSpace(10);
+      const res = drawText(`• ${lim}`, marginX, y, 7.9, 'normal', {
+        maxWidthMm: contentW,
+        lineHeightMm: 4.1,
+      });
+      y += res.lineCount * 4.1 + 1.5;
     }
+
+    y += 2;
+    ensureSpace(10);
+    const discRes = drawText(
+      `Nota de transparência: valores GWP referenciados em ${GWP_METHODOLOGY_SOURCE}. Recomendações de tubulação, economias operacionais e análises sazonais por bins sintéticos possuem caráter preliminar.`,
+      marginX,
+      y,
+      7.6,
+      'normal',
+      { maxWidthMm: contentW, lineHeightMm: 4.0 }
+    );
+    y += discRes.lineCount * 4.0 + 1.5;
   }
 
   // 5. References & Validation Status
   if (options.sections.includeReferences) {
     drawSectionHeading('5. Equacionamento & Referências Bibliográficas');
     for (const eq of docRef.equations) {
+      ensureSpace(10);
       const txt = `${eq.name}: ${eq.formula}`;
-      const lines = pdf.splitTextToSize(sanitizePdfText(txt), contentW);
-      ensureSpace(lines.length * 4 + 3);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(8);
-      pdf.text(lines, marginX, y);
-      y += lines.length * 4 + 1.5;
+      const res = drawText(txt, marginX, y, 7.8, 'bold', {
+        maxWidthMm: contentW,
+        lineHeightMm: 4.3,
+      });
+      y += res.lineCount * 4.3 + 1.5;
     }
 
     y += 2;
     for (const ref of docRef.references) {
+      ensureSpace(10);
       const tag = ref.status === 'pendente_validacao' ? '[Pendente de validação]' : '[Validado]';
       const line = `${tag} ${ref.authorOrOrg} — ${ref.work} (${ref.details})`;
-      const lines = pdf.splitTextToSize(sanitizePdfText(line), contentW);
-      ensureSpace(lines.length * 4 + 2);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(8);
-      pdf.text(lines, marginX, y);
-      y += lines.length * 4 + 2;
+      const res = drawText(line, marginX, y, 7.8, 'normal', {
+        maxWidthMm: contentW,
+        lineHeightMm: 4.1,
+      });
+      y += res.lineCount * 4.1 + 2;
     }
   }
 
@@ -660,22 +730,22 @@ export async function generateTechnicalPdfReport(
     pdf.setDrawColor(203, 213, 225);
     pdf.setLineWidth(0.3);
     pdf.line(marginX, pageH - 13, pageW - marginX, pageH - 13);
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(7.5);
     pdf.setTextColor(100, 116, 139);
-    pdf.text(
-      sanitizePdfText('Isobar 2.1.2-rc.2 · Suíte Termodinâmica Offline (CoolProp 8.0 HEOS · Persistência XDG)'),
+    drawText(
+      `Isobar ${ISOBAR_VERSION} · Suíte Termodinâmica Offline (CoolProp 8.0 HEOS)`,
       marginX,
-      pageH - 8.5
+      pageH - 8.5,
+      7.2,
+      'normal'
     );
-    pdf.text(`Página ${p} de ${pageCount}`, pageW - marginX, pageH - 8.5, {
+    drawText(`Página ${p} de ${pageCount}`, pageW - marginX, pageH - 8.5, 7.2, 'normal', {
       align: 'right',
     });
   }
 
   const slug = options.activeTab.replace(/[^a-z0-9_-]/gi, '_');
   const dateTag = new Date().toISOString().slice(0, 10);
-  const filename = `isobar-2.1.2-rc.2-${slug}-${dateTag}.pdf`;
+  const filename = `isobar-${ISOBAR_VERSION}-${slug}-${dateTag}.pdf`;
   pdf.save(filename);
 
   return { filename, pageCount, chartsIncluded: charts.length };

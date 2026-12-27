@@ -56,6 +56,7 @@ export const ColdRoomModule: React.FC = () => {
   });
 
   const deferredInput = useDeferredValue(input);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- coolpropTick triggers recalculation after CoolProp WASM loads
   const out = useMemo(() => calculateColdRoomLoad(deferredInput), [deferredInput, coolpropTick]);
   const update = <K extends keyof ColdRoomInput>(k: K, v: ColdRoomInput[K]) =>
     setInput((p) => ({ ...p, [k]: v }));
@@ -93,8 +94,8 @@ export const ColdRoomModule: React.FC = () => {
           title="Geometria &amp; Isolamento"
           description={
             unitSystem === 'IP'
-              ? `Vol. ${(out.volumeM3 * 35.3147).toFixed(0)} ft³ · Área ${convertAreaFromM2(out.surfaceAreaM2, unitSystem).value.toFixed(0)} ft² · U = ${convertUFromWm2K(out.uValueWallWM2K, unitSystem).value.toFixed(3)} ${convertUFromWm2K(out.uValueWallWM2K, unitSystem).unit}`
-              : `Volume ${out.volumeM3.toFixed(1)} m³ · Área ${out.surfaceAreaM2.toFixed(1)} m² · U = ${out.uValueWallWM2K.toFixed(3)} W/m²·K`
+              ? `Vol. ${(out.volumeM3 * 35.3147).toFixed(0)} ft³ · Área ${convertAreaFromM2(out.surfaceAreaM2, unitSystem).value.toFixed(0)} ft² · U = ${convertUFromWm2K(out.uValueWallWM2K, unitSystem).value.toFixed(3)} ${convertUFromWm2K(out.uValueWallWM2K, unitSystem).unit} (parede/teto/piso)`
+              : `Volume ${out.volumeM3.toFixed(1)} m³ · Área ${out.surfaceAreaM2.toFixed(1)} m² · U_par/teto = ${out.uValueWallWM2K.toFixed(3)} · U_piso = ${out.uValueFloorWM2K.toFixed(3)} W/m²·K`
           }
         >
           <AdwUnitSpinRow id="cr-l" quantity="length" label="Comprimento" step={0.5} min={1} max={100} value={input.lengthM} onChange={(v) => update('lengthM', v)} />
@@ -133,7 +134,7 @@ export const ColdRoomModule: React.FC = () => {
             }}
             unit="h/d"
             step={1}
-            min={8}
+            min={4}
             max={24}
             value={input.operatingHoursPerDay}
             onChange={(v) => update('operatingHoursPerDay', v)}

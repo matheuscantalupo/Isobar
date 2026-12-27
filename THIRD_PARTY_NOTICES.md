@@ -1,6 +1,6 @@
-# Avisos e Licenças de Terceiros — Isobar 2.1.2-rc.2
+# Avisos e Licenças de Terceiros — Isobar 2.2.0-rc.9
 
-Este documento registra todas as bibliotecas diretas e transitivas empacotadas, motores científicos, fontes tipográficas e ferramentas de build/teste utilizadas pelo **Isobar 2.1.2-rc.2**. Cada componente permanece regido exclusivamente por sua própria licença original, cujo texto integral acompanha o código-fonte em [`licenses/`](./licenses/) e o AppImage em `usr/share/doc/isobar/licenses/`.
+Este documento registra todas as bibliotecas diretas e transitivas empacotadas, motores científicos, fontes tipográficas e ferramentas de build/teste utilizadas pelo **Isobar 2.2.0-rc.8**. Cada componente permanece regido exclusivamente por sua própria licença original, cujo texto integral acompanha o código-fonte em [`licenses/`](./licenses/) e o AppImage em `usr/share/doc/isobar/licenses/`.
 
 ---
 
@@ -48,8 +48,9 @@ Este documento registra todas as bibliotecas diretas e transitivas empacotadas, 
 | `@fontsource/ibm-plex-sans` | `5.3.0` | **SIL OFL 1.1** | IBM Corp. (empacotamento Fontsource) | [`licenses/OFL-1.1-IBM-Plex-Sans.txt`](./licenses/OFL-1.1-IBM-Plex-Sans.txt) |
 | `@fontsource/jetbrains-mono` | `5.3.0` | **SIL OFL 1.1** | The JetBrains Mono Project Authors | [`licenses/OFL-1.1-JetBrains-Mono.txt`](./licenses/OFL-1.1-JetBrains-Mono.txt) |
 | Fontes do **KaTeX** (`katex/dist/fonts/*`) | `0.19.1` | **MIT** | Khan Academy / AMS / TeX | [`licenses/MIT-KaTeX.txt`](./licenses/MIT-KaTeX.txt) |
+| **DejaVu Sans** (`public/fonts/DejaVuSans.ttf`, `DejaVuSans-Bold.ttf`) | sistema | **Bitstream Vera / DejaVu (Domínio Público + MIT-like)** | Bitstream Inc. / DejaVu Fonts Project | [`licenses/DejaVu-Fonts-LICENSE.txt`](./licenses/DejaVu-Fonts-LICENSE.txt) |
 
-Nenhuma fonte é carregada por CDN em tempo de execução; todos os arquivos `.woff2` são distribuídos localmente dentro do bundle offline.
+Nenhuma fonte é carregada por CDN em tempo de execução; todos os arquivos `.woff2` e `.ttf` (para suporte Unicode completo em PDFs offline via `jsPDF`) são distribuídos localmente dentro do bundle offline e precacheados pelo Service Worker na versão Web PWA.
 
 ---
 
@@ -57,19 +58,21 @@ Nenhuma fonte é carregada por CDN em tempo de execução; todos os arquivos `.w
 
 | Pacote | Versão instalada | Licença | Autores / Origem | Texto Integral | Escopo |
 | --- | --- | --- | --- | --- | --- |
-| `vite` | `8.4.1` | **MIT** | Evan You e colaboradores | [`licenses/MIT-Vite.txt`](./licenses/MIT-Vite.txt) | Empacotador de build (`dist/`) e texto de dependências embutidas do Vite |
+| `vite` | `8.4.1` | **MIT** | Evan You e colaboradores | [`licenses/MIT-Vite.txt`](./licenses/MIT-Vite.txt) | Empacotador de build (`dist/`, `dist-desktop/`, `dist-web/`) e texto de dependências embutidas do Vite |
 | `@vitejs/plugin-react` | `6.3.1` | **MIT** | Evan You e colaboradores | [`licenses/MIT-VitePluginReact.txt`](./licenses/MIT-VitePluginReact.txt) | Plugin React para Vite |
+| `vite-plugin-pwa` | `2.0.0` | **MIT** | Anthony Fu e colaboradores | — | Geração do Web App Manifest e Service Worker Workbox (alvo `web` PWA) |
 | `tailwindcss` | `4.3.5` | **MIT** | Tailwind Labs, Inc. | [`licenses/MIT-TailwindCSS.txt`](./licenses/MIT-TailwindCSS.txt) | Framework CSS utilitário (build-time) |
 | `@tailwindcss/vite` | `4.3.5` | **MIT** | Tailwind Labs, Inc. | [`licenses/MIT-TailwindCSSVite.txt`](./licenses/MIT-TailwindCSSVite.txt) | Integração Tailwind + Vite |
 | `lightningcss` *(transitivo Tailwind)* | `1.33.0` | **MPL-2.0** | Devon Govett / Parcel Contributors | [`licenses/MPL-2.0-LightningCSS.txt`](./licenses/MPL-2.0-LightningCSS.txt) | Compilador/minificador CSS usado exclusivamente em tempo de build |
 | `autoprefixer` | `10.7.1` | **MIT** | Andrey Sitnik e colaboradores | [`licenses/MIT-Autoprefixer.txt`](./licenses/MIT-Autoprefixer.txt) | Pós-processamento CSS |
 | `esbuild` | `0.28.2` | **MIT** | Evan Wallace | [`licenses/MIT-esbuild.txt`](./licenses/MIT-esbuild.txt) | Transpilação rápida (compatível com `vite@8.4.1`) |
-| `typescript` | `7.0.2` | **Apache-2.0** | Microsoft Corporation | [`licenses/Apache-2.0-TypeScript.txt`](./licenses/Apache-2.0-TypeScript.txt) e [`licenses/NOTICE-TypeScript.txt`](./licenses/NOTICE-TypeScript.txt) | Verificação de tipos (`tsc --noEmit`) |
+| `typescript` | `5.8.3` | **Apache-2.0** | Microsoft Corporation | [`licenses/Apache-2.0-TypeScript.txt`](./licenses/Apache-2.0-TypeScript.txt) e [`licenses/NOTICE-TypeScript.txt`](./licenses/NOTICE-TypeScript.txt) | Verificação estrita de tipos (`npm run typecheck` / `tsc --noEmit`) e compatibilidade `typescript-eslint` |
+| `eslint` / `@eslint/js` / `typescript-eslint` / `eslint-plugin-react-hooks` / `globals` | `10.17.0` / `10.0.1` / `8.77.0` / `7.1.1` / `17.15.1` | **MIT** | ESLint Team / typescript-eslint / Meta | — | Análise estática (`npm run lint`) |
 | `tsx` | `4.23.15` | **MIT** | Hiroki Osame | [`licenses/MIT-tsx.txt`](./licenses/MIT-tsx.txt) | Execução TypeScript em dev/testes |
 | `express` | `4.22.3` | **MIT** | TJ Holowaychuk / OpenJS | [`licenses/MIT-Express.txt`](./licenses/MIT-Express.txt) | Servidor HTTP de desenvolvimento (`server.ts`) |
 | `jsqr` | `1.4.0` | **Apache-2.0** | Cosmo Wolfe | [`licenses/Apache-2.0-jsQR.txt`](./licenses/Apache-2.0-jsQR.txt) | Decodificação QR em testes automatizados Pix |
-| `pngjs` | `7.0.0` | **MIT** | Luke Page / Kuba Niegowski | [`licenses/MIT-pngjs.txt`](./licenses/MIT-pngjs.txt) | Leitura PNG em testes automatizados Pix |
-| `@types/*` (`express`, `katex`, `node`, `pngjs`, `qrcode`, `react`, `react-dom`) | ver `package-lock.json` | **MIT** | DefinitelyTyped | — | Definições de tipos TypeScript (build/lint) |
+| `pngjs` | `7.0.0` | **MIT** | Luke Page / Kuba Niegowski | [`licenses/MIT-pngjs.txt`](./licenses/MIT-pngjs.txt) | Leitura PNG em testes automatizados Pix e geração determinística de ícones (`scripts/generate-icons.mjs`) |
+| `@types/*` (`express`, `katex`, `node`, `pngjs`, `qrcode`, `react`, `react-dom`) | ver `package-lock.json` | **MIT** | DefinitelyTyped | — | Definições de tipos TypeScript (build/typecheck) |
 
 ---
 
@@ -79,14 +82,14 @@ Nenhuma fonte é carregada por CDN em tempo de execução; todos os arquivos `.w
 | --- | --- | --- | --- |
 | **AppImage Type 2 Runtime** (`appimage/runtime-x86_64`) | **MIT** | [`licenses/MIT-AppImage-Runtime.txt`](./licenses/MIT-AppImage-Runtime.txt) | Runtime oficial AppImage Type 2 para montagem SquashFS e execução do `AppRun`. |
 | **AppStream Metadata** (`isobar.appdata.xml`) | **CC0-1.0** (`<metadata_license>`) | Definida no cabeçalho XML | Metadado descritivo conforme especificação freedesktop AppStream. |
-| **glibc (`libc.so.6`)** | **LGPL-2.1-or-later** | Biblioteca do sistema hospedeiro | Ligada dinamicamente aos binários nativos `isobar-server` e `isobar-webview`. |
+| **glibc (`libc.so.6`)** | **LGPL-2.1-or-later** | Biblioteca do sistema hospedeiro | Ligada dinamicamente aos binários nativos `isobar-server` e `isobar-webview` (símbolos até `GLIBC_2.34`). |
 | **GTK 4 / GTK 3 & WebKitGTK (`libwebkitgtk-6.0` / `libwebkit2gtk-4.1`)** | **LGPL-2.1 / BSD** | Bibliotecas do sistema hospedeiro | Carregadas dinamicamente via `dlopen()` em tempo de execução pelo `isobar-webview` quando disponíveis (ou substituídas pelo navegador local instalado). |
 
 ---
 
 ## 6. Resumo das Obrigações de Redistribuição
 
-- Para componentes **MIT**, **ISC**, **Zlib** e **0BSD**: os avisos de copyright e textos integrais das permissões acompanham este repositório em [`licenses/`](./licenses/) e são incluídos no AppImage em `usr/share/doc/isobar/licenses/`.
+- Para componentes **MIT**, **ISC**, **Zlib** e **0BSD**: os avisos de copyright e textos integrais das permissões acompanham este repositório em [`licenses/`](./licenses/) (`42` arquivos) e são incluídos no AppImage em `usr/share/doc/isobar/licenses/`.
 - Para componentes **Apache-2.0** (`typescript`, `jsqr`) e **MPL-2.0 OR Apache-2.0** (`dompurify`, redistribuído sob termos preservados em ambos os arquivos): os textos completos acompanham em [`licenses/`](./licenses/) e em `usr/share/doc/isobar/licenses/` dentro do AppImage.
 - Para **`lightningcss` (`MPL-2.0`)**: usada exclusivamente em tempo de build para compilar o CSS estático sem redistribuição binária no AppImage; seu texto integral consta em [`licenses/MPL-2.0-LightningCSS.txt`](./licenses/MPL-2.0-LightningCSS.txt).
-- Para fontes sob **SIL OFL 1.1** (`IBM Plex Sans`, `JetBrains Mono`): distribuição permitida sem custo, inclusive embutida no bundle offline, preservando nomes reservados e os textos integrais em [`licenses/OFL-1.1-IBM-Plex-Sans.txt`](./licenses/OFL-1.1-IBM-Plex-Sans.txt) e [`licenses/OFL-1.1-JetBrains-Mono.txt`](./licenses/OFL-1.1-JetBrains-Mono.txt).
+- Para fontes sob **SIL OFL 1.1** (`IBM Plex Sans`, `JetBrains Mono`) e **DejaVu Sans** (`DejaVu-Fonts-LICENSE.txt`): distribuição permitida sem custo, inclusive embutida no bundle offline, preservando nomes reservados e os textos integrais em [`licenses/`](./licenses/).

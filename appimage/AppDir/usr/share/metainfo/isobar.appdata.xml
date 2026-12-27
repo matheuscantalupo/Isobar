@@ -18,6 +18,51 @@
     <binary>AppRun</binary>
   </provides>
   <releases>
+    <release version="2.2.0-rc.9" date="2026-12-27">
+      <description>
+        <p>Correção do tremor nos diagramas, separação entre hover e seleção, restauração de todos os marcadores isentrópicos ideais e completude das setas de processo: separação independente entre selectedPointId (clique persistente) e hoveredPointId (cursor temporário) entre esquemático, gráficos P-h/T-s e tabela de estados; hitboxes transparentes fixas (pointerEvents=all) com elementos visuais decorativos e linhas de mira (probe) em pointerEvents=none, tamanhos de marcadores fixos no hover e memoização de geometria/setas/rótulos sem depender do hover ou da mira. Tipagem explícita kind='isentropic-reference' e endPointId em cycles.ts restaurando losangos em todas as arquiteturas (2s em simples/transcrítico/IHX/inundado, 2sBP e 4sAP em dois estágios e economizer, 2sL e 2sH em cascata). Novo posicionamento de seta callout alinhada à tangente com linha de chamada discreta e checagem estrita de colisão em flowArrows.ts para processos curtos ou congestionados (sem omissões silenciosas em flood-pump-5-6, flood-suction-line e ideal-1→2s).</p>
+      </description>
+    </release>
+    <release version="2.2.0-rc.8" date="2026-12-27">
+      <description>
+        <p>Posicionamento seguro das setas, prevenção real de colisões e clareza dos diagramas: eliminação do fallback absoluto inseguro em flowArrows.ts (nunca insere seta com folga insuficiente; retorna diagnósticos tipados), geometria exata de polígono transformado com rotação, escala, espessura de traço e halo de contraste. Fonte única de obstáculos de equipamentos (equipmentObstacles.ts) protegendo potências de compressores, nomes e potências duplas de bombas, rótulos laterais de válvulas e setas de calor. Proteção integral de rótulos de propriedades em P-h, T-s e psicrometria (isotermas, isentrópicas, isóbaras, Pcrit, entalpia e UR) com posicionamento bifásico de rótulos. Legenda explícita de coordenada normalizada nos trocadores de calor e inset discreto de direção do escoamento (setas perpendiculares em fluxo cruzado, mantendo o cálculo termodinâmico aprovado inalterado). Validação DOM real com getBoundingClientRect() em todos os 7 ciclos, psicrometria e trocadores.</p>
+      </description>
+    </release>
+    <release version="2.2.0-rc.7" date="2026-12-27">
+      <description>
+        <p>Setas de direção automáticas, marcadores de estado consistentes e anticolisão nos diagramas: motor geométrico unificado (flowArrows.ts) inspirado nas referências funcionais ISO 10628-1:2014 e ISO 10628-2:2012 (sem declarar conformidade integral de P&amp;ID industrial). Todas as tubulações visíveis nos 7 esquemáticos (incluindo a derivação p_eco_tap do economizer) exibem ao menos uma seta orientada no sentido físico do fluxo em camada acima de equipamentos e nós; estados sem propriedades termodinâmicas calculadas passam a exibir círculo neutro numerado com selo triangular de aviso e tooltip explicativo; estado isentrópico ideal (2s, 2sL, 2sH) adota losango sólido com legenda dedicada; caminhos P-h e T-s recebem setas em todos os 7 ciclos (sem setas em isolinhas), posicionamento automático anticolisão com linhas de chamada (resolvendo estados 4 e 7 no inundado R717); carta psicrométrica e perfil térmico de trocadores de calor (contracorrente oposto e fluxo cruzado 1D) passam a exibir setas orientadas.</p>
+      </description>
+    </release>
+    <release version="2.2.0-rc.6" date="2026-12-26">
+      <description>
+        <p>Integridade das propriedades de saturação, avaliação transcrítica e confiabilidade dos módulos auxiliares: rejeição explícita (RangeError) de consultas de saturação supercríticas (T &gt;= Tc, P &gt;= Pc) e fora do domínio inferior, remoção de clamps silenciosos em saturação/qualidade bifásica, suporte honesto a R744 transcrítico na avaliação operacional/válvulas/óleo/carga (sem Kv fictício, sem garantia absoluta de arraste de óleo e sem regra universal de 80%), Carnot exibido como N/A em regime transcrítico sem temperaturas de reservatório, separação explícita do estado 1e (saída do evaporador/separador) do estado 1 (entrada do compressor) no diagrama P-h/tabela/CSV, psicrometria sem corte silencioso na supersaturação com SHR N/A na mistura e resíduo não-tautológico do condensado na serpentina úmida, validação estrita em trocadores de calor/câmara frigorífica/transiente/conversor de unidades, referência Stoecker &amp; Jabardo (2018) Cap. 10 e novas suítes refrigerants.test.ts e piping.test.ts.</p>
+      </description>
+    </release>
+    <release version="2.2.0-rc.5" date="2026-12-26">
+      <description>
+        <p>Auditoria de balanços independentes e diagramas P-h auxiliares: separação dos circuitos BT e AT no P-h da cascata (4 estados por circuito ativo), caminhos P-h separados para dois estágios com vaso flash e economizer (incluindo estado explícito 6v e junção de mistura 2+6v→3) e evaporador inundado, verificação independente de partição de fases e energia em volumes de controle, psicrometria com ar seco W=0/RH=0 e balanço entálpico da água na umidificação adiabática (SHR N/A), rejeição sem clamp de efetividades assintóticas em trocadores de calor, caminho R744 transcrítico via PT e não-clamping de medições na avaliação operacional, validação estrita em análise sazonal/fluidos secundários/câmara frigorífica (4 h/dia unificado e convergência de tempos no transiente), e inclusão da referência Stoecker &amp; Jabardo (2018).</p>
+      </description>
+    </release>
+    <release version="2.2.0-rc.4" date="2026-12-26">
+      <description>
+        <p>Auditoria científica e consolidação de confiabilidade: reconciliação de metodologia GWP (IPCC AR4 100 anos), transparência de correlações polinomiais em fluidos secundários, mistura psicrométrica supersaturada com condensação e resíduo energético, inversão consistente de fluxo cruzado (Incropera eq. 11.32) com fator de incrustação configurável em trocadores de calor, separação explícita de eficiências isentrópicas (η_is,P e η_is,h) sem mistura arbitrária na avaliação operacional, validação estrita e convergência numérica no resfriamento transiente, resíduos de massa/energia e compatibilidade estrita de regime R744 nos 7 ciclos frigoríficos, métricas BT/AT separadas na cascata, endurecimento de topologia SVG, flags -Wall -Wextra -Werror em C, permissões mínimas por job nos workflows e cinco novas suítes científicas de testes.</p>
+      </description>
+    </release>
+    <release version="2.2.0-rc.3" date="2026-12-25">
+      <description>
+        <p>Release Candidate corretivo: completude física e fechamento dos circuitos na Visão geral neutra (incluindo recirculação 5–6–7 no evaporador inundado, descarga intermediária e saída do vaso flash no 2 estágios, e derivação/expansão/injeção do economizer), acoplamentos térmicos visíveis também na Visão geral (IHX, economizer e cascata), padronização dos workflows em ubuntu-22.04 com nota de migração, varredura GLIBC &lt;= 2.34 sobre todos os arquivos ELF no AppDir e no runtime-x86_64 externo, exclusão de relatórios de cobertura/testes no pacote fonte e ampliação das suítes de topologia e Playwright.</p>
+      </description>
+    </release>
+    <release version="2.2.0-rc.2" date="2026-12-25">
+      <description>
+        <p>Release Candidate corretivo: portas de equipamentos e continuidade geométrica rigorosa em todas as sete arquiteturas dos esquemáticos (incluindo ponto 1 do ciclo inundado e nós BT 1L–4L do ciclo em cascata), garantia de visibilidade de etapas selecionadas mesmo em Visão geral, inversão da concavidade da isentrópica do ícone mestre P-h validada com CoolProp R134a, hover/estados distintos em Fixar Referência, Salvos e AdwSelect, rolagem independente entre barra lateral e conteúdo principal com cabeçalhos fixos, verificação obrigatória GLIBC &lt;= 2.34, npm audit completo e ampliação dos testes automatizados e visuais.</p>
+      </description>
+    </release>
+    <release version="2.2.0-rc.1" date="2026-12-24">
+      <description>
+        <p>Release Candidate multiplataforma Linux AppImage Type 2 e Web PWA: reconstrução termodinâmica do ícone mestre (fonte única vetorial), contraste de hover e quatro estados independentes em seletores AdwSelect, esquemáticos funcionais baseados em topologia tipada com navegação por processo Seguir o Fluxo, notação científica com subscritos/sobrescritos reais em PDFs offline (DejaVu Sans), fallback funcional de persistência localStorage quando IndexedDB estiver indisponível, limpeza de avisos ESLint e suíte Playwright reproduzível.</p>
+      </description>
+    </release>
     <release version="2.1.2-rc.2" date="2026-12-07">
       <description>
         <p>Consolidação final do Release Candidate: correção da identidade em metadata.json (Isobar 2.1.2-rc.2 / org.isobar.Isobar) mantendo capacidades exigidas pela plataforma, regeneração de bun.lock com workspace isobar, validação limpa de npm ci sem flags de contorno, conferência completa de licenças e liberação de downloads diretos no servidor de desenvolvimento.</p>

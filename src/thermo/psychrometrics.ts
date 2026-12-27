@@ -6,7 +6,7 @@ export interface PsychroInput {
   altitudeM: number; // Altitude above sea level [m]
 }
 
-export type PsychroEngineId = 'coolprop_ha' | 'ashrae_hyland_wexler';
+export type PsychroEngineId = 'coolprop_ha' | 'arden_buck_ideal_gas';
 
 export interface PsychroState {
   dryBulbC: number;
@@ -24,13 +24,19 @@ export interface PsychroState {
   engineLabel: string;
   isApproximate: boolean;
   warnings: string[];
+  isSupersaturated?: boolean;
+  wSatGKg?: number;
+  condensateGKg?: number;
 }
 
 /**
  * Standard atmospheric pressure [kPa] from altitude [m] (ASHRAE Fundamentals)
  */
 export function atmosphericPressureKPa(altitudeM: number): number {
-  const alt = Math.max(-500, Math.min(6000, altitudeM));
+  if (!Number.isFinite(altitudeM)) {
+    throw new RangeError('Altitude inválida (não finita).');
+  }
+  const alt = Math.max(-500, Math.min(5000, altitudeM));
   return 101.325 * Math.pow(1 - 2.25577e-5 * alt, 5.2559);
 }
 
@@ -66,9 +72,9 @@ function solveFallbackPsychro(
     if (waterSaturationPressureKPa(mid) < Pw) loTd = mid;
     else hiTd = mid;
   }
-  const dewPointC = 0.5 * (loTd + hiTd);
+  const dewPointC = Pw > 1e-12 ? 0.5 * (loTd + hiTd) : NaN;
 
-  let loTw = dewPointC;
+  let loTw = Number.isFinite(dewPointC) ? dewPointC : -75;
   let hiTw = T;
   for (let i = 0; i < 42; i++) {
     const Tw = 0.5 * (loTw + hiTw);
@@ -95,34 +101,61 @@ function solveFallbackPsychro(
     enthalpyKJkg: h,
     specificVolumeM3Kg: v,
     densityKgM3: rho,
-    engineUsed: 'ashrae_hyland_wexler',
+    engineUsed: 'arden_buck_ideal_gas',
     engineLabel: 'Correlação Alternativa (Arden Buck / Gás Ideal Úmido)',
     isApproximate: true,
     warnings,
   };
 }
 
+function validatePsychroDomain(
+  dryBulbC: number,
+  altitudeM: number,
+  warnings: string[]
+): { T: number; altM: number } {
+  if (!Number.isFinite(dryBulbC)) {
+    throw new RangeError('Temperatura de bulbo seco inválida (não finita).');
+  }
+  if (!Number.isFinite(altitudeM)) {
+    throw new RangeError('Altitude inválida (não finita).');
+  }
+  if (dryBulbC < -40 || dryBulbC > 70) {
+    warnings.push(
+      `Temperatura de bulbo seco (${dryBulbC.toFixed(1)} °C) fora da faixa padrão (-40 a +70 °C); valor limitado ao domínio da correlação.`
+    );
+  }
+  if (altitudeM < -500 || altitudeM > 5000) {
+    warnings.push(
+      `Altitude (${altitudeM.toFixed(0)} m) fora da faixa barométrica padrão (-500 a 5000 m).`
+    );
+  }
+  return {
+    T: Math.max(-40, Math.min(70, dryBulbC)),
+    altM: Math.max(-500, Math.min(5000, altitudeM)),
+  };
+}
+
 export function solvePsychrometrics(input: PsychroInput): PsychroState {
   const warnings: string[] = [];
-  if (input.dryBulbC < -40 || input.dryBulbC > 70) {
-    warnings.push(
-      `Temperatura de bulbo seco (${input.dryBulbC.toFixed(1)} °C) fora da faixa padrão (-40 a +70 °C); valor ajustado.`
-    );
+  const { T, altM } = validatePsychroDomain(input.dryBulbC, input.altitudeM, warnings);
+
+  if (!Number.isFinite(input.relativeHumidityPct)) {
+    throw new RangeError('Umidade relativa inválida (não finita).');
   }
-  if (input.relativeHumidityPct < 0.5 || input.relativeHumidityPct > 100) {
+  if (input.relativeHumidityPct < 0 || input.relativeHumidityPct > 100) {
     warnings.push(
-      `Umidade relativa (${input.relativeHumidityPct.toFixed(1)}%) fora do intervalo 0,5%–100%; valor limitado.`
-    );
-  }
-  if (input.altitudeM < -500 || input.altitudeM > 5000) {
-    warnings.push(
-      `Altitude (${input.altitudeM.toFixed(0)} m) fora da faixa barométrica padrão (-500 a 5000 m).`
+      `Umidade relativa (${input.relativeHumidityPct.toFixed(1)}%) fora do intervalo 0%–100%; valor limitado ao domínio físico válido.`
     );
   }
 
-  const T = Math.max(-40, Math.min(70, input.dryBulbC));
-  const rh = Math.max(0.5, Math.min(100, input.relativeHumidityPct));
-  const P = atmosphericPressureKPa(input.altitudeM);
+  const rh = Math.max(0, Math.min(100, input.relativeHumidityPct));
+  const P = atmosphericPressureKPa(altM);
+
+  // Perfectly dry air (RH = 0): exact ideal dry-air limit with undefined dew point (NaN)
+  if (rh === 0) {
+    warnings.push('Ar perfeitamente seco (φ = 0%): ponto de orvalho indefinido (modelo limite seco).');
+    return solveFallbackPsychro(T, 0, P, warnings);
+  }
 
   if (isCoolPropReady()) {
     const cpHa = cpHumidAirFromTRH(T, rh, P);
@@ -146,19 +179,69 @@ export function solvePsychrometrics(input: PsychroInput): PsychroState {
 export function solvePsychrometricsFromTW(
   dryBulbC: number,
   humidityRatioGKg: number,
-  altitudeM: number
+  altitudeM: number,
+  options?: { allowExtrapolateT?: boolean }
 ): PsychroState {
   const warnings: string[] = [];
-  const T = Math.max(-40, Math.min(70, dryBulbC));
-  const P = atmosphericPressureKPa(altitudeM);
+  let T: number;
+  let altM: number;
+  if (options?.allowExtrapolateT) {
+    if (!Number.isFinite(dryBulbC) || !Number.isFinite(altitudeM)) {
+      throw new RangeError('Entrada psicrométrica inválida (temperatura ou altitude não finita).');
+    }
+    T = dryBulbC;
+    altM = Math.max(-500, Math.min(5000, altitudeM));
+    if (dryBulbC < -40 || dryBulbC > 70) {
+      warnings.push(
+        `Temperatura de bulbo seco (${dryBulbC.toFixed(1)} °C) fora da faixa padrão (-40 a +70 °C); resultado extrapolado sem limitação artificial.`
+      );
+    }
+    if (altitudeM < -500 || altitudeM > 5000) {
+      warnings.push(
+        `Altitude (${altitudeM.toFixed(0)} m) fora da faixa barométrica padrão (-500 a 5000 m).`
+      );
+    }
+  } else {
+    const validated = validatePsychroDomain(dryBulbC, altitudeM, warnings);
+    T = validated.T;
+    altM = validated.altM;
+  }
+
+  if (!Number.isFinite(humidityRatioGKg)) {
+    throw new RangeError('Umidade absoluta W inválida (não finita).');
+  }
+  if (humidityRatioGKg < 0) {
+    throw new RangeError(
+      `Umidade absoluta negativa (${humidityRatioGKg.toFixed(2)} g/kg) fisicamente inválida; esperado W >= 0.`
+    );
+  }
+  const safeWGKg = humidityRatioGKg;
+  const P = atmosphericPressureKPa(altM);
+
+  // Perfectly dry air (W = 0): exact ideal dry-air state without raising to 0.05 g/kg
+  if (safeWGKg === 0) {
+    warnings.push('Ar perfeitamente seco (W = 0 g/kg): ponto de orvalho indefinido (modelo limite seco).');
+    return solveFallbackPsychro(T, 0, P, warnings);
+  }
 
   if (isCoolPropReady()) {
-    const cpHa = cpHumidAirFromTW(T, Math.max(0.05, humidityRatioGKg), P);
+    const cpHa = cpHumidAirFromTW(T, safeWGKg, P);
     if (cpHa) {
-      if (humidityRatioGKg > cpHa.humidityRatioGKg + 0.15) {
+      if (cpHa.isSupersaturated && cpHa.wSatGKg !== undefined) {
+        const excessGKg = Math.max(0, safeWGKg - cpHa.wSatGKg);
         warnings.push(
-          'Umidade absoluta informada excede a capacidade de saturação nesta temperatura; estado limitado a φ = 100%.'
+          `Estado supersaturado: W informado (${safeWGKg.toFixed(2)} g/kg) excede W_sat (${cpHa.wSatGKg.toFixed(2)} g/kg) a ${T.toFixed(1)} °C. Excesso condensável: ${excessGKg.toFixed(2)} g/kg (sem descarte silencioso).`
         );
+        return {
+          ...cpHa,
+          isSupersaturated: true,
+          wSatGKg: cpHa.wSatGKg,
+          condensateGKg: excessGKg,
+          engineUsed: 'coolprop_ha',
+          engineLabel: 'CoolProp Humid Air (ASHRAE RP-1485 Virial EOS)',
+          isApproximate: true,
+          warnings,
+        };
       }
       return {
         ...cpHa,
@@ -171,15 +254,28 @@ export function solvePsychrometricsFromTW(
   }
 
   const Pws = waterSaturationPressureKPa(T);
-  const W = Math.max(0.0001, humidityRatioGKg / 1000);
+  const W = safeWGKg / 1000;
   const Pw = (W * P) / (0.621945 + W);
   const rawRh = (Pw / Math.max(0.05, Pws)) * 100;
   if (rawRh > 100.2) {
+    const wSat = 0.621945 * (Pws / Math.max(0.1, P - Pws)) * 1000;
+    const excessGKg = Math.max(0, safeWGKg - wSat);
     warnings.push(
-      'Umidade absoluta informada excede a saturação nesta temperatura; estado limitado a φ = 100%.'
+      `Estado supersaturado: W informado (${safeWGKg.toFixed(2)} g/kg) excede W_sat (${wSat.toFixed(2)} g/kg) a ${T.toFixed(1)} °C. Excesso condensável: ${excessGKg.toFixed(2)} g/kg (sem descarte silencioso).`
     );
+    const satFallback = solveFallbackPsychro(T, 100, P, warnings);
+    return {
+      ...satFallback,
+      relativeHumidityPct: rawRh,
+      humidityRatioGKg: safeWGKg,
+      vaporPressureKPa: Pw,
+      isSupersaturated: true,
+      wSatGKg: wSat,
+      condensateGKg: excessGKg,
+      isApproximate: true,
+    };
   }
-  const rh = Math.max(0.5, Math.min(100, rawRh));
+  const rh = Math.max(0, Math.min(100, rawRh));
   return solveFallbackPsychro(T, rh, P, warnings);
 }
 
@@ -201,6 +297,7 @@ export interface PsychroProcessInput {
   coilBypassFactor: number; // 0.05..0.5
   heatingDeltaTK: number; // Sensible heating ΔT [K]
   humidifierEffectiveness: number; // Adiabatic saturation effectiveness 0..0.95
+  humidifierWaterTempC?: number; // Makeup water temperature [°C]; defaults to inlet wet-bulb temperature
 }
 
 export interface PsychroProcessResult {
@@ -211,8 +308,10 @@ export interface PsychroProcessResult {
   totalHeatKW: number;
   sensibleHeatKW: number;
   latentHeatKW: number;
-  sensibleHeatRatio: number;
+  sensibleHeatRatio: number | null;
   condensateOrWaterKgH: number;
+  energyBalanceResidualKW: number;
+  isApproximate: boolean;
   engineUsed: PsychroEngineId;
   engineLabel: string;
   warnings: string[];
@@ -236,7 +335,10 @@ export function solvePsychrometricProcess(input: PsychroProcessInput): PsychroPr
   });
   const warnings = [...st1.warnings];
 
-  const m1 = Math.max(0.005, input.air1FlowM3H / (3600 * st1.specificVolumeM3Kg));
+  if (!Number.isFinite(input.air1FlowM3H) || input.air1FlowM3H <= 0) {
+    throw new RangeError('Vazão do ar primário inválida (deve ser finita e > 0 m³/h).');
+  }
+  const m1 = input.air1FlowM3H / (3600 * st1.specificVolumeM3Kg);
 
   if (input.processType === 'mixing') {
     const st2 = solvePsychrometrics({
@@ -246,21 +348,74 @@ export function solvePsychrometricProcess(input: PsychroProcessInput): PsychroPr
     });
     warnings.push(...st2.warnings);
 
-    const m2 = Math.max(0, input.air2FlowM3H / (3600 * st2.specificVolumeM3Kg));
-    const mTot = Math.max(0.01, m1 + m2);
+    if (!Number.isFinite(input.air2FlowM3H) || input.air2FlowM3H < 0) {
+      throw new RangeError('Vazão do ar secundário inválida (deve ser finita e >= 0 m³/h).');
+    }
+    const m2 = input.air2FlowM3H / (3600 * st2.specificVolumeM3Kg);
+    const mTot = m1 + m2;
     const wMix = (m1 * st1.humidityRatioGKg + m2 * st2.humidityRatioGKg) / mTot;
     const hMix = (m1 * st1.enthalpyKJkg + m2 * st2.enthalpyKJkg) / mTot;
 
-    // Solve T_out to match exact enthalpy hMix & humidity wMix conservation
-    let loT = Math.min(st1.dryBulbC, st2.dryBulbC) - 1;
-    let hiT = Math.max(st1.dryBulbC, st2.dryBulbC) + 1;
-    for (let i = 0; i < 20; i++) {
+    // Solve dry adiabatic mixing point first: never discard excess vapor when supersaturated
+    const wMixKgKg = wMix / 1000;
+    let loT = Math.min(st1.dryBulbC, st2.dryBulbC) - 2;
+    let hiT = Math.max(st1.dryBulbC, st2.dryBulbC) + 2;
+    for (let i = 0; i < 28; i++) {
       const midT = 0.5 * (loT + hiT);
       const stMid = solvePsychrometricsFromTW(midT, wMix, input.altitudeM);
-      if (stMid.enthalpyKJkg < hMix) loT = midT;
+      const hMid = stMid.isSupersaturated
+        ? 1.006 * midT + wMixKgKg * (2501 + 1.86 * midT)
+        : stMid.enthalpyKJkg;
+      if (hMid < hMix) loT = midT;
       else hiT = midT;
     }
-    const stOut = solvePsychrometricsFromTW(0.5 * (loT + hiT), wMix, input.altitudeM);
+    const tDryGuess = 0.5 * (loT + hiT);
+    const stSatAtDry = solvePsychrometrics({
+      dryBulbC: tDryGuess,
+      relativeHumidityPct: 100,
+      altitudeM: input.altitudeM,
+    });
+
+    let stOut: PsychroState;
+    let condensateKgH = 0;
+    let energyBalanceResidualKW: number;
+
+    if (wMix > stSatAtDry.humidityRatioGKg + 0.05) {
+      // Supersaturated adiabatic mixing: solve equilibrium (T_out, φ=100%) + liquid condensate
+      // First Law: h_mix = h_sat(T_out) + ((w_mix - w_sat(T_out))/1000) * h_f(T_out)
+      let loS = Math.min(st1.dryBulbC, st2.dryBulbC) - 2;
+      let hiS = Math.max(st1.dryBulbC, st2.dryBulbC) + 2;
+      for (let i = 0; i < 32; i++) {
+        const midT = 0.5 * (loS + hiS);
+        const stSat = solvePsychrometrics({
+          dryBulbC: midT,
+          relativeHumidityPct: 100,
+          altitudeM: input.altitudeM,
+        });
+        const wCondKgKg = Math.max(0, (wMix - stSat.humidityRatioGKg) / 1000);
+        const hf = midT >= 0 ? 4.186 * midT : -333.5 + 2.1 * midT;
+        const hTot = stSat.enthalpyKJkg + wCondKgKg * hf;
+        if (hTot < hMix) loS = midT;
+        else hiS = midT;
+      }
+      stOut = solvePsychrometrics({
+        dryBulbC: 0.5 * (loS + hiS),
+        relativeHumidityPct: 100,
+        altitudeM: input.altitudeM,
+      });
+      const wCondKgKg = Math.max(0, (wMix - stOut.humidityRatioGKg) / 1000);
+      condensateKgH = mTot * wCondKgKg * 3600;
+      const hfOut = stOut.dryBulbC >= 0 ? 4.186 * stOut.dryBulbC : -333.5 + 2.1 * stOut.dryBulbC;
+      energyBalanceResidualKW = Math.abs(
+        mTot * hMix - mTot * (stOut.enthalpyKJkg + wCondKgKg * hfOut)
+      );
+      warnings.push(
+        `Mistura supersaturada (névoa/condensação): equilíbrio resolvido na linha de saturação (φ = 100%) com condensado estimado de ${condensateKgH.toFixed(2)} kg/h.`
+      );
+    } else {
+      stOut = solvePsychrometricsFromTW(tDryGuess, wMix, input.altitudeM);
+      energyBalanceResidualKW = Math.abs(mTot * hMix - mTot * stOut.enthalpyKJkg);
+    }
 
     return {
       state1: st1,
@@ -270,8 +425,10 @@ export function solvePsychrometricProcess(input: PsychroProcessInput): PsychroPr
       totalHeatKW: 0,
       sensibleHeatKW: 0,
       latentHeatKW: 0,
-      sensibleHeatRatio: 1,
-      condensateOrWaterKgH: 0,
+      sensibleHeatRatio: null,
+      condensateOrWaterKgH: condensateKgH,
+      energyBalanceResidualKW,
+      isApproximate: st1.isApproximate || st2.isApproximate || stOut.isApproximate,
       engineUsed: st1.engineUsed,
       engineLabel: st1.engineLabel,
       warnings,
@@ -280,11 +437,20 @@ export function solvePsychrometricProcess(input: PsychroProcessInput): PsychroPr
           from: { T: st1.dryBulbC, W: st1.humidityRatioGKg },
           to: { T: st2.dryBulbC, W: st2.humidityRatioGKg },
         },
+        ...(condensateKgH > 0
+          ? [
+              {
+                from: { T: tDryGuess, W: wMix },
+                to: { T: stOut.dryBulbC, W: stOut.humidityRatioGKg },
+                dashed: true,
+              },
+            ]
+          : []),
       ],
       markers: [
         { id: '1', label: '1 · Ar Retorno', state: st1 },
         { id: '2', label: '2 · Ar Externo', state: st2 },
-        { id: 'M', label: 'M · Mistura', state: stOut },
+        { id: 'M', label: condensateKgH > 0 ? 'M · Mistura (Sat.)' : 'M · Mistura', state: stOut },
       ],
     };
   }
@@ -313,6 +479,8 @@ export function solvePsychrometricProcess(input: PsychroProcessInput): PsychroPr
         latentHeatKW: 0,
         sensibleHeatRatio: 1,
         condensateOrWaterKgH: 0,
+        energyBalanceResidualKW: 0,
+        isApproximate: st1.isApproximate || stOut.isApproximate,
         engineUsed: st1.engineUsed,
         engineLabel: st1.engineLabel,
         warnings,
@@ -352,7 +520,18 @@ export function solvePsychrometricProcess(input: PsychroProcessInput): PsychroPr
     );
     const latentHeatKW = Math.max(0, totalHeatKW - sensibleHeatKW);
     const shr = totalHeatKW > 0.01 ? sensibleHeatKW / totalHeatKW : 1;
-    const condensateKgH = Math.max(0, m1 * ((st1.humidityRatioGKg - stOut.humidityRatioGKg) / 1000) * 3600);
+    const mCondKgS = Math.max(0, m1 * ((st1.humidityRatioGKg - stOut.humidityRatioGKg) / 1000));
+    const condensateKgH = mCondKgS * 3600;
+    const tCondensateC = stOut.dryBulbC;
+    const hCondensateKJkg = tCondensateC >= 0 ? 4.186 * tCondensateC : -333.5 + 2.1 * tCondensateC;
+    // Non-tautological residual: magnitude of the liquid condensate enthalpy term omitted when reporting
+    // conventional air-side duty Q_ar = m_a*(h1 - h2) instead of full control volume Q_coil = m_a*(h1 - h2) - m_cond*h_f(T_cond)
+    const condensateEnthalpyTermKW = Math.abs(mCondKgS * hCondensateKJkg);
+    if (mCondKgS > 0) {
+      warnings.push(
+        `Serpentina úmida: Q_total (${totalHeatKW.toFixed(2)} kW) reflete o lado do ar ṁ_a(h₁−h₂); parcela entálpica do condensado drenado a ${tCondensateC.toFixed(1)} °C = ${(mCondKgS * hCondensateKJkg).toFixed(3)} kW (resíduo do volume de controle completo).`
+      );
+    }
 
     return {
       state1: st1,
@@ -364,6 +543,8 @@ export function solvePsychrometricProcess(input: PsychroProcessInput): PsychroPr
       latentHeatKW,
       sensibleHeatRatio: Math.max(0, Math.min(1, shr)),
       condensateOrWaterKgH: condensateKgH,
+      energyBalanceResidualKW: condensateEnthalpyTermKW,
+      isApproximate: st1.isApproximate || stOut.isApproximate,
       engineUsed: st1.engineUsed,
       engineLabel: st1.engineLabel,
       warnings,
@@ -387,8 +568,18 @@ export function solvePsychrometricProcess(input: PsychroProcessInput): PsychroPr
   }
 
   if (input.processType === 'heating') {
-    const tOut = Math.min(68, st1.dryBulbC + Math.max(0.5, input.heatingDeltaTK));
-    const stOut = solvePsychrometricsFromTW(tOut, st1.humidityRatioGKg, input.altitudeM);
+    if (!Number.isFinite(input.heatingDeltaTK) || input.heatingDeltaTK <= 0) {
+      throw new RangeError('Elevação de temperatura ΔT no aquecimento sensível deve ser finita e > 0 K.');
+    }
+    const rawTOut = st1.dryBulbC + input.heatingDeltaTK;
+    if (rawTOut > 70) {
+      warnings.push(
+        `Temperatura de saída solicitada (${rawTOut.toFixed(1)} °C) excede o domínio validado (+70 °C); resultado extrapolado sem limitação artificial.`
+      );
+    }
+    const stOut = solvePsychrometricsFromTW(rawTOut, st1.humidityRatioGKg, input.altitudeM, {
+      allowExtrapolateT: true,
+    });
     const totalHeatKW = m1 * (stOut.enthalpyKJkg - st1.enthalpyKJkg);
     return {
       state1: st1,
@@ -400,6 +591,8 @@ export function solvePsychrometricProcess(input: PsychroProcessInput): PsychroPr
       latentHeatKW: 0,
       sensibleHeatRatio: 1,
       condensateOrWaterKgH: 0,
+      energyBalanceResidualKW: 0,
+      isApproximate: st1.isApproximate || stOut.isApproximate || rawTOut > 70,
       engineUsed: st1.engineUsed,
       engineLabel: st1.engineLabel,
       warnings,
@@ -416,30 +609,46 @@ export function solvePsychrometricProcess(input: PsychroProcessInput): PsychroPr
     };
   }
 
-  // Adiabatic humidification along constant wet-bulb / enthalpy line
+  // Adiabatic humidification along constant wet-bulb / enthalpy line with explicit water enthalpy balance
+  if (!Number.isFinite(input.humidifierEffectiveness) || input.humidifierEffectiveness <= 0 || input.humidifierEffectiveness > 1) {
+    throw new RangeError('Efetividade do umidificador adiabático inválida (esperado entre 0 e 1, exclusivo de 0).');
+  }
   const stSatWb = solvePsychrometrics({
     dryBulbC: st1.wetBulbC,
     relativeHumidityPct: 100,
     altitudeM: input.altitudeM,
   });
-  const eps = Math.max(0.05, Math.min(0.95, input.humidifierEffectiveness));
+  const eps = input.humidifierEffectiveness;
   const tOut = st1.dryBulbC - eps * (st1.dryBulbC - stSatWb.dryBulbC);
   const wOut = st1.humidityRatioGKg + eps * (stSatWb.humidityRatioGKg - st1.humidityRatioGKg);
   const stOut = solvePsychrometricsFromTW(tOut, wOut, input.altitudeM);
-  const waterKgH = Math.max(0, m1 * ((stOut.humidityRatioGKg - st1.humidityRatioGKg) / 1000) * 3600);
+  const mWaterKgS = Math.max(0, m1 * ((stOut.humidityRatioGKg - st1.humidityRatioGKg) / 1000));
+  const waterKgH = mWaterKgS * 3600;
+  const waterTempC = input.humidifierWaterTempC ?? st1.wetBulbC;
+  const hWaterKJkg = waterTempC >= 0 ? 4.186 * waterTempC : -333.5 + 2.1 * waterTempC;
   const sensibleHeatKW = m1 * (1.006 + 1.86 * (st1.humidityRatioGKg / 1000)) * (stOut.dryBulbC - st1.dryBulbC);
-  const latentHeatKW = (waterKgH / 3600) * (2501 + 1.86 * st1.dryBulbC);
+  const latentHeatKW = mWaterKgS * (2501 + 1.86 * stOut.dryBulbC - hWaterKJkg);
+  const totalHeatKW = m1 * (stOut.enthalpyKJkg - st1.enthalpyKJkg);
+  // First Law residual: m_a * h_out - (m_a * h_in + m_w * h_w)
+  const energyBalanceResidualKW = Math.abs(
+    m1 * stOut.enthalpyKJkg - (m1 * st1.enthalpyKJkg + mWaterKgS * hWaterKJkg)
+  );
+  warnings.push(
+    `Umidificação adiabática com água de reposição a ${waterTempC.toFixed(1)} °C (h_w = ${hWaterKJkg.toFixed(1)} kJ/kg); SHR não aplicável (processo quase isoentálpico).`
+  );
 
   return {
     state1: st1,
     state2: stSatWb,
     stateOut: stOut,
     totalMassFlowKgS: m1,
-    totalHeatKW: m1 * (stOut.enthalpyKJkg - st1.enthalpyKJkg),
+    totalHeatKW,
     sensibleHeatKW,
     latentHeatKW,
-    sensibleHeatRatio: 0,
+    sensibleHeatRatio: null,
     condensateOrWaterKgH: waterKgH,
+    energyBalanceResidualKW,
+    isApproximate: st1.isApproximate || stOut.isApproximate,
     engineUsed: st1.engineUsed,
     engineLabel: st1.engineLabel,
     warnings,
