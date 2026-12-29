@@ -1,39 +1,66 @@
 # Diretrizes de Contribuição — Isobar
 
-Obrigado pelo interesse em contribuir com o **Isobar**, suíte livre de engenharia de refrigeração e termodinâmica aplicada sob Licença MIT.
+Obrigado pelo interesse em contribuir com o **Isobar**, suíte livre de engenharia de refrigeração e termodinâmica aplicada sob **Licença MIT**.
 
-## Pré-requisitos do Ambiente
+---
 
-- **Linux x86_64** (recomendado para testes completos dos binários C e AppImage Type 2)
-- **Node.js `>= 20.19.0` (linha 20.x) ou `>= 22.12.0` (linha 22.x+)** — exigido pelo `vite@8.4.1`
-- **npm** (use `npm ci` limpo, sem `--legacy-peer-deps`)
-- **gcc** + cabeçalhos POSIX/glibc (`libc6-dev`)
-- **`appimagetool`** ou **`squashfs-tools` (`mksquashfs`)** para empacotamento AppImage Type 2 completo
+## 1. Pré-requisitos do Ambiente
 
-## Fluxo de Trabalho
+- **Node.js:** `^22.12.0 || >=24.0.0` (conforme `engines.node` em `package.json`; CI executa em `24.x` e `26.x`)
+- **npm:** instalação limpa via `npm ci` (compatível com o `package-lock.json` versionado)
+- **Linux `x86_64` + `gcc` + `libc6-dev` + `binutils` (`objdump`)** — necessários apenas para compilar e validar os binários C e o AppImage Type 2
+- **`appimagetool` ou `squashfs-tools` (`mksquashfs`)** *(ou `python3` com `appimage/make_squashfs.py`)* — para empacotamento AppImage Type 2
+
+---
+
+## 2. Instalação Reproduzível
+
+```bash
+npm ci
+```
+
+Para iniciar o servidor de desenvolvimento local em `http://127.0.0.1:3000`:
+
+```bash
+npm run dev
+```
+
+---
+
+## 3. Fluxo de Trabalho e Integridade Científica
 
 1. Crie uma branch descritiva a partir da branch de trabalho atual (ex.: `feat/...`, `fix/...`, `docs/...`).
-2. Instale dependências de forma reproduzível:
-   ```bash
-   npm ci
-   ```
-3. **Preservação científica obrigatória:**
-   - Não altere equações termodinâmicas, referências de estado ou resultados numéricos de CoolProp sem base bibliográfica documentada e novos testes automatizados em `src/thermo/thermo.test.ts`.
-   - Mantenha a tipografia científica com subscritos/sobrescritos corretos e renderização KaTeX offline válida.
+2. **Integridade dos cálculos científicos:**
+   - Não altere equações termodinâmicas, balanços de massa/energia, referenciais de estado ou resultados numéricos de CoolProp sem justificativa bibliográfica documentada e cobertura por testes automatizados nas suítes correspondentes em `src/thermo/*.test.ts`.
+   - Mantenha a transparência sobre aproximações, limites de validade e entradas fora do domínio (sem *clamps* silenciosos ou valores fictícios).
+   - Preserve a notação científica com subscritos/sobrescritos corretos e renderização KaTeX offline válida.
    - Não introduza dependências pagas, telemetria ou serviços obrigatoriamente online.
-4. Execute toda a validação antes de enviar alterações:
+3. **Validação antes de enviar alterações:**
    ```bash
+   npm run typecheck
    npm run lint
    npm test
-   npm run build
+   npm run build:desktop
+   npm run build:web
    npm run package:source
    ```
-5. Se alterar código C ou empacotamento Linux, execute também:
-   ```bash
-   bash appimage/build-appimage.sh
-   ```
-6. Envie commits objetivos em português ou inglês e descreva claramente os testes executados e eventuais limitações de ambiente.
+   - Para alterações em interface ou fluxos interativos, execute também `npm run test:e2e` (requer Chromium do Playwright via `npx playwright install --with-deps chromium` na primeira execução).
+   - Para alterações em código C (`appimage/*.c`) ou empacotamento Linux, execute também:
+     ```bash
+     npm run package:appimage
+     ```
+     *(ou `bash appimage/build-appimage.sh`, que também valida o baseline `GLIBC <= 2.34`).*
+4. Envie commits objetivos em português ou inglês, descrevendo claramente o que foi testado e eventuais limitações do ambiente.
 
-## Licença das Contribuições
+---
 
-Ao enviar código ou documentação para este repositório, você concorda que suas contribuições sejam licenciadas sob a mesma **Licença MIT** descrita em [`LICENSE`](./LICENSE). Caso inclua novas dependências, atualize [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md) e adicione o texto integral da licença em [`licenses/`](./licenses/).
+## 4. Licença das Contribuições e Avisos de Terceiros
+
+Ao enviar código, documentação ou recursos para este repositório, você concorda que suas contribuições sejam licenciadas sob a **Licença MIT** descrita em [`LICENSE`](./LICENSE).
+
+Ao adicionar, atualizar ou remover dependências:
+
+1. Atualize `package-lock.json` com `npm install` (de preferência mantendo compatibilidade com `npm` 11 para o CI) e confirme `npm ci`.
+2. Registre nome, versão, licença, autores/origem e papel do componente em [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md).
+3. Adicione o texto integral da licença correspondente em [`licenses/`](./licenses/) (garantindo sua inclusão automática no AppImage em `usr/share/doc/isobar/licenses/`).
+4. Verifique se [`LICENSES.md`](./LICENSES.md) permanece coerente.

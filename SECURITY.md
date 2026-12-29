@@ -5,7 +5,7 @@
 | Versão | Suportada |
 | --- | --- |
 | `2.2.0-rc.9` | Sim |
-| `< 2.2.0-rc.8` | Não (atualize para a versão mais recente) |
+| `< 2.2.0-rc.9` | Não (atualize para a versão mais recente) |
 
 ## Arquitetura e Superfície de Ataque Local
 

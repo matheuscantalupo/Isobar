@@ -1,6 +1,6 @@
 # Avisos e Licenças de Terceiros — Isobar 2.2.0-rc.9
 
-Este documento registra todas as bibliotecas diretas e transitivas empacotadas, motores científicos, fontes tipográficas e ferramentas de build/teste utilizadas pelo **Isobar 2.2.0-rc.8**. Cada componente permanece regido exclusivamente por sua própria licença original, cujo texto integral acompanha o código-fonte em [`licenses/`](./licenses/) e o AppImage em `usr/share/doc/isobar/licenses/`.
+Este documento registra todas as bibliotecas diretas e transitivas empacotadas, motores científicos, fontes tipográficas e ferramentas de build/teste utilizadas pelo **Isobar 2.2.0-rc.9**. Cada componente permanece regido exclusivamente por sua própria licença original, cujo texto integral acompanha o código-fonte em [`licenses/`](./licenses/) e o AppImage em `usr/share/doc/isobar/licenses/`.
 
 ---
 
@@ -20,7 +20,7 @@ Este documento registra todas as bibliotecas diretas e transitivas empacotadas, 
 | `react` | `19.3.1` | **MIT** | Meta Platforms, Inc. e colaboradores | [`licenses/MIT-React.txt`](./licenses/MIT-React.txt) | Interface reativa |
 | `react-dom` | `19.3.1` | **MIT** | Meta Platforms, Inc. e colaboradores | [`licenses/MIT-ReactDOM.txt`](./licenses/MIT-ReactDOM.txt) | Renderização DOM |
 | `scheduler` *(transitivo React)* | `0.28.0` | **MIT** | Meta Platforms, Inc. e colaboradores | [`licenses/MIT-Scheduler.txt`](./licenses/MIT-Scheduler.txt) | Escalonamento cooperativo do React |
-| `katex` | `0.19.1` | **MIT** | Khan Academy e colaboradores | [`licenses/MIT-KaTeX.txt`](./licenses/MIT-KaTeX.txt) | Renderização matemática científica offline |
+| `katex` | `0.19.4` | **MIT** | Khan Academy e colaboradores | [`licenses/MIT-KaTeX.txt`](./licenses/MIT-KaTeX.txt) | Renderização matemática científica offline |
 | `jspdf` | `4.2.1` | **MIT** | James Hall / yWorks GmbH / Parallax | [`licenses/MIT-jsPDF.txt`](./licenses/MIT-jsPDF.txt) | Geração offline de relatórios técnicos PDF |
 | `@babel/runtime` *(transitivo jsPDF)* | `7.29.17` | **MIT** | Sebastian McKenzie e colaboradores Babel | [`licenses/MIT-BabelRuntime.txt`](./licenses/MIT-BabelRuntime.txt) | Helpers auxiliares empacotados no jsPDF |
 | `fflate` *(transitivo jsPDF)* | `0.8.3` | **MIT** | Arjun Barrett | [`licenses/MIT-fflate.txt`](./licenses/MIT-fflate.txt) | Compressão DEFLATE em relatórios PDF |
@@ -47,7 +47,7 @@ Este documento registra todas as bibliotecas diretas e transitivas empacotadas, 
 | --- | --- | --- | --- | --- |
 | `@fontsource/ibm-plex-sans` | `5.3.0` | **SIL OFL 1.1** | IBM Corp. (empacotamento Fontsource) | [`licenses/OFL-1.1-IBM-Plex-Sans.txt`](./licenses/OFL-1.1-IBM-Plex-Sans.txt) |
 | `@fontsource/jetbrains-mono` | `5.3.0` | **SIL OFL 1.1** | The JetBrains Mono Project Authors | [`licenses/OFL-1.1-JetBrains-Mono.txt`](./licenses/OFL-1.1-JetBrains-Mono.txt) |
-| Fontes do **KaTeX** (`katex/dist/fonts/*`) | `0.19.1` | **MIT** | Khan Academy / AMS / TeX | [`licenses/MIT-KaTeX.txt`](./licenses/MIT-KaTeX.txt) |
+| Fontes do **KaTeX** (`katex/dist/fonts/*`) | `0.19.4` | **MIT** | Khan Academy / AMS / TeX | [`licenses/MIT-KaTeX.txt`](./licenses/MIT-KaTeX.txt) |
 | **DejaVu Sans** (`public/fonts/DejaVuSans.ttf`, `DejaVuSans-Bold.ttf`) | sistema | **Bitstream Vera / DejaVu (Domínio Público + MIT-like)** | Bitstream Inc. / DejaVu Fonts Project | [`licenses/DejaVu-Fonts-LICENSE.txt`](./licenses/DejaVu-Fonts-LICENSE.txt) |
 
 Nenhuma fonte é carregada por CDN em tempo de execução; todos os arquivos `.woff2` e `.ttf` (para suporte Unicode completo em PDFs offline via `jsPDF`) são distribuídos localmente dentro do bundle offline e precacheados pelo Service Worker na versão Web PWA.
@@ -58,17 +58,17 @@ Nenhuma fonte é carregada por CDN em tempo de execução; todos os arquivos `.w
 
 | Pacote | Versão instalada | Licença | Autores / Origem | Texto Integral | Escopo |
 | --- | --- | --- | --- | --- | --- |
-| `vite` | `8.4.1` | **MIT** | Evan You e colaboradores | [`licenses/MIT-Vite.txt`](./licenses/MIT-Vite.txt) | Empacotador de build (`dist/`, `dist-desktop/`, `dist-web/`) e texto de dependências embutidas do Vite |
-| `@vitejs/plugin-react` | `6.3.1` | **MIT** | Evan You e colaboradores | [`licenses/MIT-VitePluginReact.txt`](./licenses/MIT-VitePluginReact.txt) | Plugin React para Vite |
+| `vite` | `8.4.6` | **MIT** | Evan You e colaboradores | [`licenses/MIT-Vite.txt`](./licenses/MIT-Vite.txt) | Empacotador de build (`dist/`, `dist-desktop/`, `dist-web/`) e texto de dependências embutidas do Vite |
+| `@vitejs/plugin-react` | `6.4.0` | **MIT** | Evan You e colaboradores | [`licenses/MIT-VitePluginReact.txt`](./licenses/MIT-VitePluginReact.txt) | Plugin React para Vite |
 | `vite-plugin-pwa` | `2.0.0` | **MIT** | Anthony Fu e colaboradores | — | Geração do Web App Manifest e Service Worker Workbox (alvo `web` PWA) |
 | `tailwindcss` | `4.3.5` | **MIT** | Tailwind Labs, Inc. | [`licenses/MIT-TailwindCSS.txt`](./licenses/MIT-TailwindCSS.txt) | Framework CSS utilitário (build-time) |
 | `@tailwindcss/vite` | `4.3.5` | **MIT** | Tailwind Labs, Inc. | [`licenses/MIT-TailwindCSSVite.txt`](./licenses/MIT-TailwindCSSVite.txt) | Integração Tailwind + Vite |
 | `lightningcss` *(transitivo Tailwind)* | `1.33.0` | **MPL-2.0** | Devon Govett / Parcel Contributors | [`licenses/MPL-2.0-LightningCSS.txt`](./licenses/MPL-2.0-LightningCSS.txt) | Compilador/minificador CSS usado exclusivamente em tempo de build |
 | `autoprefixer` | `10.7.1` | **MIT** | Andrey Sitnik e colaboradores | [`licenses/MIT-Autoprefixer.txt`](./licenses/MIT-Autoprefixer.txt) | Pós-processamento CSS |
-| `esbuild` | `0.28.2` | **MIT** | Evan Wallace | [`licenses/MIT-esbuild.txt`](./licenses/MIT-esbuild.txt) | Transpilação rápida (compatível com `vite@8.4.1`) |
+| `esbuild` | `0.28.2` | **MIT** | Evan Wallace | [`licenses/MIT-esbuild.txt`](./licenses/MIT-esbuild.txt) | Transpilação rápida (compatível com `vite@8.4.6`) |
 | `typescript` | `5.8.3` | **Apache-2.0** | Microsoft Corporation | [`licenses/Apache-2.0-TypeScript.txt`](./licenses/Apache-2.0-TypeScript.txt) e [`licenses/NOTICE-TypeScript.txt`](./licenses/NOTICE-TypeScript.txt) | Verificação estrita de tipos (`npm run typecheck` / `tsc --noEmit`) e compatibilidade `typescript-eslint` |
 | `eslint` / `@eslint/js` / `typescript-eslint` / `eslint-plugin-react-hooks` / `globals` | `10.17.0` / `10.0.1` / `8.77.0` / `7.1.1` / `17.15.1` | **MIT** | ESLint Team / typescript-eslint / Meta | — | Análise estática (`npm run lint`) |
-| `tsx` | `4.23.15` | **MIT** | Hiroki Osame | [`licenses/MIT-tsx.txt`](./licenses/MIT-tsx.txt) | Execução TypeScript em dev/testes |
+| `tsx` | `4.23.16` | **MIT** | Hiroki Osame | [`licenses/MIT-tsx.txt`](./licenses/MIT-tsx.txt) | Execução TypeScript em dev/testes |
 | `express` | `4.22.3` | **MIT** | TJ Holowaychuk / OpenJS | [`licenses/MIT-Express.txt`](./licenses/MIT-Express.txt) | Servidor HTTP de desenvolvimento (`server.ts`) |
 | `jsqr` | `1.4.0` | **Apache-2.0** | Cosmo Wolfe | [`licenses/Apache-2.0-jsQR.txt`](./licenses/Apache-2.0-jsQR.txt) | Decodificação QR em testes automatizados Pix |
 | `pngjs` | `7.0.0` | **MIT** | Luke Page / Kuba Niegowski | [`licenses/MIT-pngjs.txt`](./licenses/MIT-pngjs.txt) | Leitura PNG em testes automatizados Pix e geração determinística de ícones (`scripts/generate-icons.mjs`) |

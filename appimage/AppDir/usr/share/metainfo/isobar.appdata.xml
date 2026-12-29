@@ -4,13 +4,21 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <name>Isobar</name>
-  <summary>Suíte termodinâmica de engenharia para refrigeração e HVAC/R</summary>
+  <summary>Suíte livre de engenharia de refrigeração e termodinâmica aplicada</summary>
   <description>
     <p>
-      Isobar é uma suíte completa de engenharia termodinâmica para projetos e análises de sistemas
-      de refrigeração e climatização, reunindo ciclos de 1 e 2 estágios, cascata, líquido bombeado,
-      diagramas log(P)-h e T-s, fluidos secundários, psicrometria, dimensionamento de tubulações e
-      trocadores de calor, válvulas de expansão, carga térmica e diagnóstico em campo.
+      Isobar é uma suíte livre (Licença MIT) e offline de engenharia de refrigeração e termodinâmica
+      aplicada para projetos, análises e ensino em HVAC/R, baseada no motor CoolProp HEOS/VLE em
+      WebAssembly.
+    </p>
+    <p>
+      Reúne 12 módulos integrados: ciclos frigoríficos de 1 e 2 estágios (flash tank e economizer),
+      cascata BT/AT, evaporador inundado e CO₂ transcrítico; esquemáticos topológicos interativos;
+      diagramas log(P)-h e T-s; comparador de cenários; fluidos secundários e salmouras;
+      psicrometria ASHRAE; tubulações e retorno de óleo; trocadores de calor (LMTD e ε-NTU);
+      válvulas de expansão, carga de fluido e conversor de unidades; carga térmica de câmaras;
+      simulação transiente; envelopes de compressores com análise sazonal; diagnóstico em campo e
+      exportação de relatórios técnicos em PDF com fontes Unicode.
     </p>
   </description>
   <launchable type="desktop-id">isobar.desktop</launchable>

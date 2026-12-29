@@ -1,20 +1,23 @@
 # Guia de Compilação e Empacotamento — Isobar 2.2.0-rc.9
 
-Este documento descreve como compilar o **Isobar 2.2.0-rc.8** para **Linux AppImage Type 2** (`dist-desktop/`) e **Web PWA** (`dist-web/`), executar a suíte de testes e gerar os pacotes reproduzíveis.
+Este documento descreve como compilar o **Isobar 2.2.0-rc.9** para **Linux AppImage Type 2** (`dist-desktop/`) e **Web PWA** (`dist-web/`), executar a suíte de testes e gerar os pacotes reproduzíveis.
+
+> Os nomes de versão e comandos abaixo correspondem ao `package.json` atual (`2.2.0-rc.9`, Release Candidate). Referências históricas a versões anteriores permanecem preservadas em [`CHANGELOG.md`](./CHANGELOG.md) e [`TEST_REPORT.md`](./TEST_REPORT.md).
 
 ---
 
 ## 1. Ambiente e Ferramentas Exigidas (Build)
 
 - **Sistema operacional alvo (AppImage):** Linux `x86_64`
-- **Node.js:** `^22.12.0 || >=24.0.0` (testado no CI com `26.x` e `24.x`)
+- **Node.js:** `^22.12.0 || >=24.0.0` (conforme `engines.node` em `package.json`; testado no CI em `26.x` e `24.x`)
 - **Compilador C:** `gcc` (C11/POSIX e `-pthread`) + `glibc` / `libc6-dev`
-- **Empacotamento AppImage Type 2 (obrigatório um dos seguintes):**
+- **Ferramenta ELF:** `objdump` (`binutils`) — exigida por `appimage/build-appimage.sh` para validar `GLIBC <= 2.34`
+- **Empacotamento AppImage Type 2 (um dos seguintes):**
   - `appimagetool` + `appimage/runtime-x86_64`, **ou**
   - `mksquashfs` (`squashfs-tools`) + `appimage/runtime-x86_64`, **ou**
   - `python3` (somente em tempo de build) + `appimage/make_squashfs.py` + `appimage/runtime-x86_64`
 
-> Em tempo de execução no usuário final, Node.js e Python **não** são necessários.
+> Em tempo de execução no computador do usuário final, Node.js e Python **não** são necessários no AppImage.
 
 ---
 
@@ -24,36 +27,37 @@ Este documento descreve como compilar o **Isobar 2.2.0-rc.8** para **Linux AppIm
 npm ci
 ```
 
-*(Alternativamente, com Bun: `bun install --frozen-lockfile` utilizando o `bun.lock` sincronizado.)*
+*(O `package-lock.json` inclui os `optionalDependencies` multiplataforma para compatibilidade com `npm` 10 e 11.)*
 
 ---
 
 ## 3. Verificação de Tipagem, Lint, Auditoria e Testes
 
 ```bash
-# 1. Verificação estrita de tipos TypeScript (strict: true)
+# 1. Verificação estrita de tipos TypeScript (tsc --noEmit)
 npm run typecheck
 
 # 2. Análise estática ESLint (flat config)
 npm run lint
 
-# 3. Suíte automatizada completa (inclui topologia, física, Pix, PDF, fallback e segurança)
+# 3. Suíte automatizada completa (17 arquivos de teste)
 npm test
 
-# 4. Auditoria completa e auditoria de produção
+# 4. Auditoria de segurança (árvore completa e somente produção)
 npm audit --audit-level=high
 npm audit --omit=dev --audit-level=high
+
+# 5. Testes ponta a ponta em Chromium headless (opcional no desenvolvimento local)
+npm run test:e2e
 ```
 
-O comando `npm test` executa:
-- `src/thermo/thermo.test.ts` — CoolProp WASM, ciclos, fluidos secundários, psicrometria, trocadores, tubulações, carga térmica e persistência XDG.
-- `src/thermo/cyclesPhysics.test.ts` — todas as 7 arquiteturas, `equipmentPowers`, curvas reais `isentropicPaths` (`s = cte`), separação de potências do ciclo inundado, `frictionFactorHaaland` laminar `64/Re` + `RangeError`, validação unificada de psicrometria, CSV RFC 4180 CRLF e validação/deduplicação de importação de cenários.
-- `src/components/schematic/topology.test.ts` — portas de equipamentos, continuidade geométrica `≤ 1` unidade SVG, IDs únicos, alinhamento 1:1 com `solveCycle()` (CoolProp), isolamento do cascata e completude física dos circuitos em Visão geral neutra (`validateOverviewCompleteness`).
-- `src/utils/pixBrCode.test.ts` — EMVCo/BCB BR Code, `CRC16-CCITT`, decodificação real do QR Code PNG via `jsQR` + `pngjs` e validação KaTeX offline.
-- `src/platform/webAdapter.test.ts` — fallback real para `localStorage` e tratamento de falha de gravação/cota.
-- `src/reports/pdfRichText.test.ts` — composição de subscritos/sobrescritos e símbolos científicos nos PDFs.
-- `tests/isobarServer.test.ts` — compilação isolada de `appimage/isobar-server.c`, `PATH=""`, `127.0.0.1`, travessia de diretório, symlinks, XDG v1/v2 e `SIGTERM`.
-- `tests/expressSecurity.test.ts` — `127.0.0.1` padrão, bloqueio DNS rebinding (`Host`), proteção `Origin`/`Sec-Fetch-Site`/`Content-Type`, token administrativo e confinamento de downloads.
+O comando `npm test` executa as **17 suítes** declaradas em `package.json`:
+- **Termodinâmica e propriedades:** `src/thermo/thermo.test.ts`, `src/thermo/refrigerants.test.ts`, `src/thermo/cyclesPhysics.test.ts`, `src/thermo/psychrometrics.test.ts`, `src/thermo/heatExchangers.test.ts`, `src/thermo/piping.test.ts`, `src/thermo/evaluation.test.ts`, `src/thermo/coldRoomLoad.test.ts`, `src/thermo/secondaryFluids.test.ts`, `src/thermo/systemAnalysis.test.ts`.
+- **Diagramas e esquemáticos:** `src/components/schematic/topology.test.ts`, `src/components/diagram/flowArrows.test.ts`.
+- **Utilitários, plataforma e relatórios:** `src/utils/pixBrCode.test.ts`, `src/platform/webAdapter.test.ts`, `src/reports/pdfRichText.test.ts`.
+- **Servidores e segurança:** `tests/isobarServer.test.ts`, `tests/expressSecurity.test.ts`.
+
+O comando `npm run test:e2e` usa o `playwright.config.ts`, que inicia automaticamente `NODE_ENV=development DISABLE_HMR=true npm start` em `http://127.0.0.1:3000` (ou reaproveita um servidor já ativo). Para executar o Chromium no Playwright pela primeira vez em uma máquina limpa: `npx playwright install --with-deps chromium`.
 
 ---
 
@@ -63,21 +67,29 @@ O comando `npm test` executa:
 npm run icons
 ```
 
-Executa `scripts/generate-icons.mjs` (rasterizador SDF supersampled com `pngjs`, sem dependências nativas como `rsvg-convert`/`PIL`) a partir dos SVGs mestres em `public/`, atualizando os PNGs de PWA (`public/apple-touch-icon.png`, `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`) e hicolor do AppImage (`16`–`512`).
+Executa `scripts/generate-icons.mjs` (rasterizador determinístico com `pngjs`, sem dependências nativas externas) a partir dos SVGs mestres em `public/`, atualizando os PNGs de PWA (`public/apple-touch-icon.png`, `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`) e hicolor do AppImage.
 
 ---
 
 ## 5. Build Dual: Desktop Offline (`dist-desktop/`) e Web PWA (`dist-web/`)
 
+Os dois alvos compartilham o mesmo código-fonte e se diferenciam pela variável `APP_TARGET` lida por `vite.config.ts`:
+
 ```bash
-# Bundle desktop offline (base '/', outDir 'dist-desktop', PWA desabilitado)
+# Bundle desktop offline (base '/', outDir 'dist-desktop/', PWA desabilitado)
 npm run build:desktop
 
-# Bundle Web PWA para GitHub Pages (base '/Isobar/', outDir 'dist-web', Workbox sw.js + manifest)
+# Bundle Web PWA (base '/Isobar/', outDir 'dist-web/', manifesto + Service Worker Workbox)
 npm run build:web
 ```
 
-Ambos incluem `IBM Plex Sans`, `JetBrains Mono`, fontes do `KaTeX`, `DejaVuSans.ttf`/`DejaVuSans-Bold.ttf` (Unicode completo em PDFs offline) e `wasm/coolprop.wasm` (`8.9 MB`; limite de precache Workbox configurado em `12 MiB`).
+| Script | `APP_TARGET` | Diretório de saída | `base` | Manifesto e Service Worker | Finalidade |
+| --- | --- | --- | --- | --- | --- |
+| `npm run build` | indefinido | `dist/` | `/` | Habilitados | Build padrão / preview local |
+| `npm run build:desktop` | `desktop` | `dist-desktop/` | `/` | Desabilitados | Conteúdo offline embutido no AppImage Type 2 |
+| `npm run build:web` | `web` | `dist-web/` | `/Isobar/` | Habilitados (Workbox) | Distribuição Web PWA (hospedagem pública ainda não ativada) |
+
+Ambos os builds empacotam localmente `IBM Plex Sans`, `JetBrains Mono`, fontes `KaTeX`, `DejaVuSans.ttf` / `DejaVuSans-Bold.ttf` (suporte Unicode offline nos PDFs) e `wasm/coolprop.wasm`. Na modalidade `web`, o limite de precache do Workbox é `12 MiB` para incluir o módulo WebAssembly.
 
 ---
 
@@ -88,10 +100,10 @@ npm run package:appimage
 ```
 
 O script `appimage/build-appimage.sh`:
-1. Reutiliza `dist-desktop/` pré-compilado (ou executa `npm run build:desktop` se ausente).
-2. Monta `.appimage-out/AppDir/` com `AppRun`, `isobar.desktop` (`X-AppImage-Version` sincronizado com `package.json`), ícones, `isobar.appdata.xml`, documentação, `licenses/` (`42` arquivos) e bundle offline.
-3. Compila `isobar-server.c` e `isobar-webview.c` e varre por cabeçalho `\x7fELF` **todos** os arquivos do `AppDir` mais o `appimage/runtime-x86_64` externo via `objdump -T` (e `objdump -f` para estáticos), falhando se qualquer símbolo exceder `GLIBC_2.34`.
-4. Gera `.appimage-out/Isobar-2.2.0-rc.8-x86_64.AppImage` estritamente no formato Type 2 e valida ELF64 x86_64 + `AI\x02` + superbloco SquashFS `hsqs`.
+1. Reutiliza `dist-desktop/` pré-compilado (ou executa `npm run build:desktop` se ausente; use `REBUILD_DESKTOP=1` para forçar recompilação).
+2. Monta `.appimage-out/AppDir/` com `AppRun`, `isobar.desktop` (`X-AppImage-Version` sincronizado com `package.json`), ícones, `isobar.appdata.xml`, documentação, `licenses/` (`42` arquivos) e o bundle offline (removendo eventuais anexos de `assets/aistudio`).
+3. Compila `appimage/isobar-server.c` e `appimage/isobar-webview.c` com `-Wall -Wextra -Werror` e varre por cabeçalho `\x7fELF` todos os arquivos ELF em `AppDir` além de `appimage/runtime-x86_64` via `objdump -T` (e `objdump -f` para estáticos), interrompendo o build caso qualquer símbolo exceda `GLIBC_2.34`.
+4. Gera `.appimage-out/Isobar-2.2.0-rc.9-x86_64.AppImage` no formato AppImage Type 2 (`appimagetool`, `mksquashfs` ou fallback `appimage/make_squashfs.py`) e valida cabeçalho ELF64 `x86_64`, assinatura `AI\x02` e superbloco SquashFS `hsqs`.
 
 ---
 
@@ -101,24 +113,30 @@ O script `appimage/build-appimage.sh`:
 npm run package:source
 ```
 
-Gera `.appimage-out/Isobar-2.2.0-rc.8-source.zip` de forma determinística (versão lida de `package.json`, excluindo `dist-desktop`, `dist-web`, `dev-dist`, `coverage`, `playwright-report`, `test-results`). Para gerar o manifesto consolidado:
+Gera `.appimage-out/Isobar-2.2.0-rc.9-source.zip` de forma determinística (versão lida de `package.json`, timestamp fixo e exclusão de `node_modules`, `dist`, `dist-desktop`, `dist-web`, `dev-dist`, `coverage`, `.appimage-out`, `.playwright-cli`, `playwright-report`, `test-results` e arquivos temporários).
+
+Para gerar e validar o manifesto de checksums:
 
 ```bash
-(cd .appimage-out && sha256sum Isobar-2.2.0-rc.8-x86_64.AppImage Isobar-2.2.0-rc.8-source.zip > Isobar-2.2.0-rc.8-SHA256SUMS.txt)
+(cd .appimage-out && sha256sum Isobar-2.2.0-rc.9-x86_64.AppImage Isobar-2.2.0-rc.9-source.zip > Isobar-2.2.0-rc.9-SHA256SUMS.txt)
+(cd .appimage-out && sha256sum -c Isobar-2.2.0-rc.9-SHA256SUMS.txt)
 ```
 
 ---
 
 ## 8. Workflows GitHub Actions
 
-Todos os workflows de build/AppImage estão padronizados em `ubuntu-22.04` (com nota de migração antes da descontinuação do runner pelo GitHub Actions):
+Todos os workflows que compilam o AppImage são fixados em `ubuntu-22.04` para manter paridade `GLIBC <= 2.34`:
 
-- **`.github/workflows/ci.yml`** — verificação contínua sem upload de artifacts (Node `26.x` e `24.x`).
-- **`.github/workflows/preview-appimage.yml`** — disparo manual (`workflow_dispatch`) em `ubuntu-22.04` publicando pré-release rascunho `preview-<sha>` (`GLIBC <= 2.34`).
-- **`.github/workflows/release.yml`** — disparo em tags `v*` compatíveis com `package.json`; publica GitHub Pages somente se `vars.ENABLE_PAGES == 'true'`.
+- **`.github/workflows/ci.yml`** — acionado em `push` (`main`, `release/**`) e `pull_request`, matriz Node.js `26.x` e `24.x`: executa `npm ci`, `npm audit` (completo e `--omit=dev`), `typecheck`, `lint`, `npm test`, `build:desktop`, `build:web`, reprodutibilidade dupla de `package:source`, e (no Node `26.x`) `test:e2e` com Playwright Chromium + empacotamento e extração de verificação do AppImage Type 2 (sem `upload-artifact`).
+- **`.github/workflows/preview-appimage.yml`** — acionado manualmente (`workflow_dispatch`, Node `26.x`): executa a validação completa (incluindo `test:e2e`), gera AppImage, `source.zip` e `SHA256SUMS.txt`, e cria pré-release em rascunho (`--draft --prerelease`) com tag `preview-<sha>`, com opção `prune_old_previews` para remover prévias anteriores.
+- **`.github/workflows/release.yml`** — acionado em tags `v*` compatíveis com `package.json` (Node `26.x`): valida a tag, executa testes e empacotamento, cria Release em rascunho (`--draft`) com os três artefatos e publica o Web PWA no GitHub Pages **somente** quando `vars.ENABLE_PAGES == 'true'` (atualmente não ativado).
 
 ---
 
-## 9. Variáveis de Ambiente (`server.ts`)
+## 9. Scripts de Apoio e Variáveis de Ambiente (`server.ts`)
 
-Consulte [`.env.example`](./.env.example). Por padrão o servidor vincula-se somente a `127.0.0.1`. Para acionar builds administrativos em desenvolvimento, defina `ISOBAR_ADMIN_TOKEN`.
+- `npm run dev` / `npm start` — inicia o servidor de desenvolvimento Express + Vite (`tsx server.ts`), vinculado por padrão a `127.0.0.1:3000`.
+- `npm run preview` — pré-visualização local via Vite (`vite preview`).
+- `npm run clean` — remove diretórios gerados (`dist`, `dist-desktop`, `dist-web`, `dev-dist`, `server.js`, `.appimage-out`).
+- Variáveis de ambiente documentadas em [`.env.example`](./.env.example). Para acionar endpoints administrativos de build em desenvolvimento, defina `ISOBAR_ADMIN_TOKEN`.
