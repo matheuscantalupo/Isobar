@@ -5,25 +5,25 @@
 [![Versão](https://img.shields.io/badge/vers%C3%A3o-2.2.0--rc.9%20%28RC%29-2d6cdf)](#estado-da-versão-e-distribuição)
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-34a853)](./LICENSE)
 [![Plataformas](https://img.shields.io/badge/plataformas-Linux%20AppImage%20%7C%20Web%20PWA-555)](#instalação)
-[![Offline](https://img.shields.io/badge/execu%C3%A7%C3%A3o-100%25%20offline-0f766e)](#recursos)
+[![Offline-first](https://img.shields.io/badge/arquitetura-offline--first-0f766e)](#recursos)
 
-O **Isobar** é um aplicativo técnico e acadêmico de código aberto desenvolvido para engenheiros, projetistas, técnicos, professores e estudantes de refrigeração e climatização (HVAC/R). Reúne cálculo termofísico de alta precisão (**CoolProp `8.0.1dev` WebAssembly**), análise de ciclos frigoríficos, diagramas interativos, esquemáticos topológicos, psicrometria, trocadores de calor, tubulações, carga térmica e geração de relatórios técnicos em PDF — tudo em execução **local e offline**, sem telemetria e sem serviços pagos.
+O **Isobar** é um aplicativo técnico e acadêmico de código aberto desenvolvido para engenheiros, projetistas, técnicos, professores e estudantes de refrigeração e climatização (HVAC/R). Reúne cálculo termofísico de alta precisão (**CoolProp `8.0.1dev` WebAssembly**), análise de ciclos frigoríficos, diagramas interativos, esquemáticos topológicos, psicrometria, trocadores de calor, tubulações, carga térmica e geração de relatórios técnicos em PDF — com arquitetura **offline-first**, persistência local, sem telemetria e sem serviços pagos.
 
-### Estado da versão e distribuição
+### Versão e modalidades de distribuição
 
-| Modalidade | Versão | Estado atual |
+| Modalidade | Versão | Perfil |
 | --- | --- | --- |
-| **Linux AppImage Type 2 (`x86_64`)** | `2.2.0-rc.9` | **Release Candidate compilado e funcional.** A distribuição pública em Release estável ainda não foi publicada (releases de prévia/versão permanecem em *Draft*). |
-| **Web PWA (navegador)** | `2.2.0-rc.9` | **Implementado e compilável** via `npm run build:web` (caminho-base `/Isobar/`, manifesto e Service Worker Workbox). **Hospedagem pública ainda não ativada** (nenhum endereço público de produção está ativo no momento). |
+| **Linux AppImage Type 2 (`x86_64`)** | `2.2.0-rc.9` *(Release Candidate)* | Execução local em desktop Linux com todos os recursos necessários incorporados ao pacote e persistência em diretórios XDG. |
+| **Web PWA (navegador)** | `2.2.0-rc.9` *(Release Candidate)* | Build estático (`dist-web/`, caminho-base `/Isobar/`) com manifesto e Service Worker Workbox, preparado para implantação em hospedagem HTTPS. |
 
-- **Repositório:** `matheuscantalupo/Isobar` (visibilidade em avaliação pelo mantenedor)
+- **Repositório:** [`matheuscantalupo/Isobar`](https://github.com/matheuscantalupo/Isobar)
 - **Licença do projeto:** [MIT](./LICENSE) — bibliotecas e recursos de terceiros mantêm suas licenças originais em [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md) e [`licenses/`](./licenses/)
 
 ---
 
 ## Capturas de tela
 
-Capturas reais da interface do Isobar `2.2.0-rc.9` em execução (1440 × 900, tema claro, dados calculados diretamente pelo CoolProp offline).
+Capturas reais da interface do Isobar `2.2.0-rc.9` em execução (1440 × 900, tema claro, dados calculados localmente pelo CoolProp em WebAssembly).
 
 ### Visão geral e ciclo frigorífico
 
@@ -63,8 +63,10 @@ O Isobar organiza suas ferramentas em **12 módulos** agrupados em três áreas:
 - **Trocadores de calor:** dimensionamento de evaporadores, condensadores e trocadores a placas pelos métodos LMTD e ε-NTU, com fator de incrustação, detecção de *pinch*, tratamento de *glide* zeotrópico e perfil térmico normalizado em fluxo contracorrente ou cruzado.
 - **Tubulações, fluidos secundários e análise térmica:** seleção de bitolas (Darcy-Weisbach/Haaland), verificação preliminar de arraste de óleo em *risers*, propriedades aproximadas de água/glicóis/salmouras, dimensionamento `Kv`/`Cv` de válvulas de expansão, estimativa de carga de fluido, conversor de unidades HVAC/R, carga térmica de câmaras, simulação transiente (*pull-down*), envelopes de compressores com análise energética sazonal e avaliação operacional em campo.
 - **Relatórios técnicos e portabilidade de dados:** exportação offline de PDFs estruturados com suporte Unicode completo (`DejaVuSans`), exportação tabular em CSV (RFC 4180 CRLF) e exportação/importação JSON de cenários salvos.
-- **Persistência local e operação offline:** no **Linux AppImage**, servidor local nativo em C com gravação atômica em diretórios XDG (`~/.config/isobar/` e `~/.local/share/isobar/`); no **Web PWA**, persistência assíncrona em **IndexedDB** com migração/fallback para `localStorage` e cache offline via Workbox.
-- **Interface e experiência de uso:** design alinhado ao GNOME / Libadwaita com barra lateral recolhível, temas claro e escuro, navegação completa por teclado em seletores e controles deslizantes, notação científica offline (KaTeX), painel de referências bibliográficas e janela voluntária **Apoie o Isobar** (Pix offline).
+- **Persistência local e funcionamento offline-first:**
+  - **Linux AppImage:** execução local, com todos os recursos necessários (CoolProp WebAssembly, fontes, ícones e interface) incorporados ao pacote e gravação atômica pelo servidor nativo em C nos diretórios XDG (`~/.config/isobar/` e `~/.local/share/isobar/`).
+  - **Web PWA:** recursos offline disponíveis após o primeiro carregamento e armazenamento dos arquivos necessários pelo Service Worker (Workbox), com persistência local assíncrona em **IndexedDB** (migração e fallback para `localStorage`).
+- **Interface e experiência de uso:** design alinhado ao GNOME / Libadwaita com barra lateral recolhível, temas claro e escuro, navegação completa por teclado em seletores e controles deslizantes, notação científica offline (KaTeX), painel de referências bibliográficas e janela voluntária **Apoie o Isobar** (Pix gerado localmente).
 
 ---
 
@@ -72,12 +74,12 @@ O Isobar organiza suas ferramentas em **12 módulos** agrupados em três áreas:
 
 ### Linux AppImage Type 2 (`x86_64`)
 
-O AppImage `2.2.0-rc.9` é gerado em ambiente `ubuntu-22.04` com compatibilidade verificada para `glibc >= 2.34`.
+O AppImage `2.2.0-rc.9` (Release Candidate) é gerado em ambiente `ubuntu-22.04` com compatibilidade verificada para `glibc >= 2.34`.
 
-> Enquanto a Release `2.2.0-rc.9` permanecer como **Draft** (rascunho) ou o repositório estiver privado, os artefatos só ficam disponíveis para usuários autorizados ou por compilação local.
+Os pacotes de pré-lançamento e versões futuras ficam centralizados em [Releases do Isobar no GitHub](https://github.com/matheuscantalupo/Isobar/releases). Também é possível compilar o AppImage localmente seguindo [`BUILD.md`](./BUILD.md).
 
 #### Opção recomendada: Gear Lever
-1. Obtenha `Isobar-2.2.0-rc.9-x86_64.AppImage` e `Isobar-2.2.0-rc.9-SHA256SUMS.txt`.
+1. Baixe `Isobar-2.2.0-rc.9-x86_64.AppImage` e `Isobar-2.2.0-rc.9-SHA256SUMS.txt` em [Releases](https://github.com/matheuscantalupo/Isobar/releases) (ou utilize os artefatos gerados localmente em `.appimage-out/`).
 2. (Opcional) Verifique a integridade:
    ```bash
    sha256sum -c Isobar-2.2.0-rc.9-SHA256SUMS.txt --ignore-missing
@@ -101,15 +103,15 @@ Se o sistema não possuir **FUSE2** (`libfuse2`), utilize:
 - **Interface gráfica:** `GTK 4 + WebKitGTK 6.0` (`libwebkitgtk-6.0-4`) ou `GTK 3 + WebKit2GTK` (`libwebkit2gtk-4.1-0`), ou navegador local instalado (Chromium, Chrome, Brave, Edge, Vivaldi, Firefox ou QtWebEngine)
 - **Zero dependência de Node.js ou Python** em tempo de execução
 
-### Web PWA (compilação local / implantação futura)
+### Web PWA (navegador)
 
-O alvo Web PWA já está implementado com `base: '/Isobar/'`, manifesto web e Service Worker (`Workbox`), mas **ainda não possui hospedagem pública ativada** (nem GitHub Pages nem Cloudflare estão publicados como endereço de produção). Para gerar o bundle localmente:
+O build Web PWA gera uma aplicação estática preparada para implantação em hospedagem compatível com HTTPS, respeitando o caminho-base configurado (`/Isobar/`):
 
 ```bash
 npm run build:web
 ```
 
-O resultado é gravado em `dist-web/`, pronto para publicação futura em ambiente HTTPS sob o caminho `/Isobar/` (incluindo cache offline de `coolprop.wasm`, fontes e ícones). Em modo Web, os cenários e preferências ficam armazenados localmente no navegador (**IndexedDB**, com fallback para `localStorage`).
+O resultado é gravado em `dist-web/`, contendo manifesto web, ícones, fontes, `coolprop.wasm` e o Service Worker gerado pelo **Workbox**. Após o primeiro carregamento em ambiente HTTPS compatível, os recursos necessários ficam em cache para uso offline. Os cenários e preferências são persistidos localmente no navegador (**IndexedDB**, com fallback para `localStorage`).
 
 ---
 

@@ -87,7 +87,7 @@ npm run build:web
 | --- | --- | --- | --- | --- | --- |
 | `npm run build` | indefinido | `dist/` | `/` | Habilitados | Build padrão / preview local |
 | `npm run build:desktop` | `desktop` | `dist-desktop/` | `/` | Desabilitados | Conteúdo offline embutido no AppImage Type 2 |
-| `npm run build:web` | `web` | `dist-web/` | `/Isobar/` | Habilitados (Workbox) | Distribuição Web PWA (hospedagem pública ainda não ativada) |
+| `npm run build:web` | `web` | `dist-web/` | `/Isobar/` | Habilitados (Workbox) | Distribuição Web PWA (implantação estática HTTPS com caminho-base `/Isobar/`) |
 
 Ambos os builds empacotam localmente `IBM Plex Sans`, `JetBrains Mono`, fontes `KaTeX`, `DejaVuSans.ttf` / `DejaVuSans-Bold.ttf` (suporte Unicode offline nos PDFs) e `wasm/coolprop.wasm`. Na modalidade `web`, o limite de precache do Workbox é `12 MiB` para incluir o módulo WebAssembly.
 
@@ -129,8 +129,8 @@ Para gerar e validar o manifesto de checksums:
 Todos os workflows que compilam o AppImage são fixados em `ubuntu-22.04` para manter paridade `GLIBC <= 2.34`:
 
 - **`.github/workflows/ci.yml`** — acionado em `push` (`main`, `release/**`) e `pull_request`, matriz Node.js `26.x` e `24.x`: executa `npm ci`, `npm audit` (completo e `--omit=dev`), `typecheck`, `lint`, `npm test`, `build:desktop`, `build:web`, reprodutibilidade dupla de `package:source`, e (no Node `26.x`) `test:e2e` com Playwright Chromium + empacotamento e extração de verificação do AppImage Type 2 (sem `upload-artifact`).
-- **`.github/workflows/preview-appimage.yml`** — acionado manualmente (`workflow_dispatch`, Node `26.x`): executa a validação completa (incluindo `test:e2e`), gera AppImage, `source.zip` e `SHA256SUMS.txt`, e cria pré-release em rascunho (`--draft --prerelease`) com tag `preview-<sha>`, com opção `prune_old_previews` para remover prévias anteriores.
-- **`.github/workflows/release.yml`** — acionado em tags `v*` compatíveis com `package.json` (Node `26.x`): valida a tag, executa testes e empacotamento, cria Release em rascunho (`--draft`) com os três artefatos e publica o Web PWA no GitHub Pages **somente** quando `vars.ENABLE_PAGES == 'true'` (atualmente não ativado).
+- **`.github/workflows/preview-appimage.yml`** — acionado manualmente (`workflow_dispatch`, Node `26.x`): executa a validação completa (incluindo `test:e2e`), gera AppImage, `source.zip` e `SHA256SUMS.txt`, e cria uma prévia em rascunho (`--draft --prerelease`) com tag `preview-<sha>`, com opção `prune_old_previews` para remover prévias anteriores. Não publica uma Release oficial.
+- **`.github/workflows/release.yml`** — acionado por tags `v*` compatíveis com `package.json` (Node `26.x`): valida a tag, executa testes e empacotamento, cria a Release oficial em rascunho (`--draft`) com os três artefatos para conferência do mantenedor e publica o Web PWA no GitHub Pages **somente** quando a variável de repositório `ENABLE_PAGES` está habilitada (`vars.ENABLE_PAGES == 'true'`).
 
 ---
 
