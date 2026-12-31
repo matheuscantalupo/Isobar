@@ -86,32 +86,50 @@ Os alvos compartilham o mesmo código-fonte e se diferenciam pelas variáveis `A
 # Bundle desktop offline (base '/', outDir 'dist-desktop/', PWA desabilitado)
 npm run build:desktop
 
-# Bundle Web PWA para GitHub Pages / subcaminho (base '/Isobar/', outDir 'dist-web/', manifesto + Service Worker Workbox)
-npm run build:web
+# Bundle Web PWA para GitHub Pages / subcaminho tradicional (base '/Isobar/', outDir 'dist-web/')
+bun run build:web
 
-# Bundle Web PWA para Cloudflare Workers Builds / raiz de domínio (base '/', outDir 'dist-web/', manifesto + Service Worker Workbox)
+# Bundle Web PWA para Cloudflare Workers Builds / raiz de domínio (base '/', outDir 'dist-web/')
 bun run build:web:cloudflare
 ```
 
-| Script | `APP_TARGET` | `APP_BASE_PATH` | Diretório de saída | `base` efetivo | Manifesto e Service Worker | Finalidade |
+| Script | `APP_TARGET` | `APP_BASE_PATH` | Diretório de saída | `base` efetivo | Manifesto e Service Worker | Destino |
 | --- | --- | --- | --- | --- | --- | --- |
 | `npm run build` | indefinido | — | `dist/` | `/` | Habilitados | Build padrão / preview local |
 | `npm run build:desktop` | `desktop` | — | `dist-desktop/` | `/` | Desabilitados | Conteúdo offline embutido no AppImage Type 2 |
-| `npm run build:web` | `web` | padrão (`/Isobar/`) | `dist-web/` | `/Isobar/` | Habilitados (Workbox) | Web PWA para GitHub Pages (subcaminho `/Isobar/`) |
-| `bun run build:web:cloudflare` | `web` | `/` | `dist-web/` | `/` | Habilitados (Workbox) | Web PWA para Cloudflare Workers Builds com Static Assets (raiz `/`) |
+| `bun run build:web` *(ou `npm run build:web`)* | `web` | padrão (`/Isobar/`) | `dist-web/` | `/Isobar/` | Habilitados (Workbox) | GitHub Pages (subcaminho `/Isobar/`) |
+| `bun run build:web:cloudflare` | `web` | `/` | `dist-web/` | `/` | Habilitados (Workbox) | Cloudflare Workers Builds com Static Assets (raiz `/`) |
 
-Ambos os builds empacotam localmente `IBM Plex Sans`, `JetBrains Mono`, fontes `KaTeX`, `DejaVuSans.ttf` / `DejaVuSans-Bold.ttf` (suporte Unicode offline nos PDFs) e `wasm/coolprop.wasm`. Na modalidade `web`, o limite de precache do Workbox é `12 MiB` para incluir o módulo WebAssembly.
+Todos os builds empacotam localmente `IBM Plex Sans`, `JetBrains Mono`, fontes `KaTeX`, `DejaVuSans.ttf` / `DejaVuSans-Bold.ttf` (suporte Unicode offline nos PDFs) e `wasm/coolprop.wasm`. Na modalidade `web`, o limite de precache do Workbox é `12 MiB` para incluir o módulo WebAssembly.
 
-### Preparação para Cloudflare Workers Builds (Static Assets)
+### Destino Web 1 — GitHub Pages
 
-A raiz do repositório inclui [`wrangler.jsonc`](./wrangler.jsonc) configurado exclusivamente para entrega de ativos estáticos a partir de `./dist-web` (sem Worker de backend, sem API e sem `main`), com `not_found_handling: "single-page-application"`. A validação local pode ser executada sem autenticação ou publicação remota:
+- **Comando:** `bun run build:web` *(também disponível como `npm run build:web`)*
+- **Diretório de saída:** `dist-web/`
+- **Caminho-base:** `/Isobar/`
+
+Esse alvo preserva a compatibilidade com o caminho de publicação tradicional do repositório no GitHub (`/Isobar/`), gerando manifesto, ícones, fontes e `navigateFallback` prefixados com `/Isobar/`.
+
+### Destino Web 2 — Cloudflare Workers Builds (Static Assets)
+
+- **Endereço público de produção:** [`https://isobar.matheus-cantalupo.workers.dev/`](https://isobar.matheus-cantalupo.workers.dev/)
+- **Comando de compilação:** `bun run build:web:cloudflare`
+- **Diretório de saída:** `dist-web/`
+- **Caminho-base:** `/`
+- **Comando de implantação:** `npx wrangler deploy`
+- **Comando de pré-visualização:** `npx wrangler preview`
+- **Arquivo de configuração:** [`wrangler.jsonc`](./wrangler.jsonc)
+
+A configuração utiliza **Cloudflare Workers Builds com Static Assets** apontando para `./dist-web` (sem Worker de backend, sem API e sem `main`), com roteamento SPA (`not_found_handling: "single-page-application"`).
+
+A integração da Cloudflare Workers Builds é independente do **GitHub Actions** (descrito na seção 8): novas atualizações enviadas à branch `main` podem disparar automaticamente a compilação e a implantação de produção, conforme a configuração definida no painel da Cloudflare.
+
+Para validar localmente o artefato estático sem publicar remotamente:
 
 ```bash
 bun run build:web:cloudflare
 npx wrangler deploy --dry-run
 ```
-
-> Esta configuração prepara o projeto para futura implantação na Cloudflare Workers Builds, mantendo intactos o build convencional (`npm run build:web` em `/Isobar/`) e o empacotamento Linux AppImage. A execução local do comando com `--dry-run` não realiza publicação real.
 
 ---
 

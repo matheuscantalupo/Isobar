@@ -2,19 +2,41 @@
 
 **Suíte livre de engenharia de refrigeração e termodinâmica aplicada**
 
-[![Versão](https://img.shields.io/badge/vers%C3%A3o-2.2.0--rc.9%20%28RC%29-2d6cdf)](#estado-da-versão-e-distribuição)
+[![Versão](https://img.shields.io/badge/vers%C3%A3o-2.2.0--rc.9%20%28RC%29-2d6cdf)](#acesse-o-isobar)
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-34a853)](./LICENSE)
-[![Plataformas](https://img.shields.io/badge/plataformas-Linux%20AppImage%20%7C%20Web%20PWA-555)](#instalação)
+[![Plataformas](https://img.shields.io/badge/plataformas-Linux%20AppImage%20%7C%20Web%20PWA-555)](#acesse-o-isobar)
 [![Offline-first](https://img.shields.io/badge/arquitetura-offline--first-0f766e)](#recursos)
 
 O **Isobar** é um aplicativo técnico e acadêmico de código aberto desenvolvido para engenheiros, projetistas, técnicos, professores e estudantes de refrigeração e climatização (HVAC/R). Reúne cálculo termofísico de alta precisão (**CoolProp `8.0.1dev` WebAssembly**), análise de ciclos frigoríficos, diagramas interativos, esquemáticos topológicos, psicrometria, trocadores de calor, tubulações, carga térmica e geração de relatórios técnicos em PDF — com arquitetura **offline-first**, persistência local, sem telemetria e sem serviços pagos.
+
+---
+
+## Acesse o Isobar
+
+O **Isobar `2.2.0-rc.9`** *(Release Candidate)* está disponível em duas modalidades de distribuição:
+
+### Isobar Web / PWA
+
+- **Endereço público:** [`https://isobar.matheus-cantalupo.workers.dev/`](https://isobar.matheus-cantalupo.workers.dev/)
+- **[Acessar Isobar Web](https://isobar.matheus-cantalupo.workers.dev/)**
+
+Versão Web instalável, com interface responsiva e funcionamento offline após o carregamento inicial dos recursos necessários.
+
+Pode ser utilizada diretamente no navegador ou instalada como aplicativo (PWA) em navegadores compatíveis, com persistência local de cenários e preferências (IndexedDB, com fallback para `localStorage`).
+
+### Isobar Desktop para Linux
+
+- **Formato:** Linux **AppImage Type 2** (`x86_64`, compatível com `glibc >= 2.34`)
+- **Página de Releases:** [`https://github.com/matheuscantalupo/Isobar/releases`](https://github.com/matheuscantalupo/Isobar/releases)
+
+Os pacotes de distribuição para desktop Linux são disponibilizados na página de Releases do repositório. Também é possível compilar o AppImage localmente seguindo [`BUILD.md`](./BUILD.md).
 
 ### Versão e modalidades de distribuição
 
 | Modalidade | Versão | Perfil |
 | --- | --- | --- |
 | **Linux AppImage Type 2 (`x86_64`)** | `2.2.0-rc.9` *(Release Candidate)* | Execução local em desktop Linux com todos os recursos necessários incorporados ao pacote e persistência em diretórios XDG. |
-| **Web PWA (navegador)** | `2.2.0-rc.9` *(Release Candidate)* | Build estático (`dist-web/`) com manifesto e Service Worker Workbox, com caminho-base configurável (`/` ou `/Isobar/`) para implantação em hospedagem HTTPS. |
+| **Web PWA (navegador)** | `2.2.0-rc.9` *(Release Candidate)* | Disponível em [`isobar.matheus-cantalupo.workers.dev`](https://isobar.matheus-cantalupo.workers.dev/) via Cloudflare Workers Builds com Static Assets (caminho-base `/`), além de manter suporte ao build com caminho-base `/Isobar/`. |
 
 - **Repositório:** [`matheuscantalupo/Isobar`](https://github.com/matheuscantalupo/Isobar)
 - **Licença do projeto:** [MIT](./LICENSE) — bibliotecas e recursos de terceiros mantêm suas licenças originais em [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md) e [`licenses/`](./licenses/)
@@ -65,7 +87,7 @@ O Isobar organiza suas ferramentas em **12 módulos** agrupados em três áreas:
 - **Relatórios técnicos e portabilidade de dados:** exportação offline de PDFs estruturados com suporte Unicode completo (`DejaVuSans`), exportação tabular em CSV (RFC 4180 CRLF) e exportação/importação JSON de cenários salvos.
 - **Persistência local e funcionamento offline-first:**
   - **Linux AppImage:** execução local, com todos os recursos necessários (CoolProp WebAssembly, fontes, ícones e interface) incorporados ao pacote e gravação atômica pelo servidor nativo em C nos diretórios XDG (`~/.config/isobar/` e `~/.local/share/isobar/`).
-  - **Web PWA:** recursos offline disponíveis após o primeiro carregamento e armazenamento dos arquivos necessários pelo Service Worker (Workbox), com persistência local assíncrona em **IndexedDB** (migração e fallback para `localStorage`).
+  - **Web PWA:** recursos disponíveis offline após o carregamento inicial e armazenamento dos arquivos necessários pelo Service Worker (Workbox), com persistência local de dados e preferências em **IndexedDB** (migração e fallback para `localStorage`). Eventuais recursos que dependam de serviços externos (como links para repositórios ou páginas externas) requerem conexão.
 - **Interface e experiência de uso:** design alinhado ao GNOME / Libadwaita com barra lateral recolhível, temas claro e escuro, navegação completa por teclado em seletores e controles deslizantes, notação científica offline (KaTeX), painel de referências bibliográficas e janela voluntária **Apoie o Isobar** (Pix gerado localmente).
 
 ---
@@ -105,17 +127,21 @@ Se o sistema não possuir **FUSE2** (`libfuse2`), utilize:
 
 ### Web PWA (navegador)
 
-O build Web PWA gera uma aplicação estática preparada para implantação em hospedagem compatível com HTTPS, com caminho-base configurável via `APP_BASE_PATH`:
+Para usar imediatamente no navegador ou instalar como PWA em navegadores compatíveis, acesse:
+
+**[Acessar Isobar Web](https://isobar.matheus-cantalupo.workers.dev/)** (`https://isobar.matheus-cantalupo.workers.dev/`)
+
+Para compilar o bundle estático localmente em `dist-web/` (com manifesto web, ícones, fontes, `coolprop.wasm` e Service Worker **Workbox**), utilize o caminho-base adequado ao destino:
 
 ```bash
-# Subcaminho /Isobar/ (ex.: GitHub Pages)
-npm run build:web
-
-# Raiz / (ex.: Cloudflare Workers Builds com Static Assets via wrangler.jsonc)
+# Raiz / (Cloudflare Workers Builds com Static Assets via wrangler.jsonc)
 bun run build:web:cloudflare
+
+# Subcaminho /Isobar/ (compatibilidade com GitHub Pages)
+bun run build:web
 ```
 
-O resultado é gravado em `dist-web/`, contendo manifesto web, ícones, fontes, `coolprop.wasm` e o Service Worker gerado pelo **Workbox**. Após o primeiro carregamento em ambiente HTTPS compatível, os recursos necessários ficam em cache para uso offline. Os cenários e preferências são persistidos localmente no navegador (**IndexedDB**, com fallback para `localStorage`).
+Após o primeiro carregamento em HTTPS, os recursos necessários ficam em cache para uso offline. Os cenários e preferências são persistidos localmente no navegador (**IndexedDB**, com fallback para `localStorage`).
 
 ---
 
@@ -157,7 +183,7 @@ npm ci
 npm run typecheck
 npm run lint
 npm run build:desktop        # bundle offline desktop (dist-desktop/)
-npm run build:web            # bundle Web PWA (dist-web/, base /Isobar/)
+bun run build:web            # bundle Web PWA (dist-web/, base /Isobar/)
 bun run build:web:cloudflare # bundle Web PWA (dist-web/, base /)
 npm run package:appimage     # AppImage Type 2 em .appimage-out/
 npm run package:source       # pacote fonte reproduzível (.zip)
