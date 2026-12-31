@@ -29,6 +29,13 @@ npm ci
 
 *(O `package-lock.json` inclui os `optionalDependencies` multiplataforma para compatibilidade com `npm` 10 e 11.)*
 
+### Overrides restritos de segurança (`package.json`)
+
+Para eliminar vulnerabilidades transitivas sem downgrade incompatível de `wrangler` (mantido em `4.x`) ou `vite-plugin-pwa` (mantido em `2.x`), `package.json` declara dois `overrides` estritamente escopados:
+
+- **`miniflare.ws: "^8.23.4"`** — substitui `ws@8.23.1` fixado por `miniflare@5.20261217.1` (vulnerabilidades **altas** `GHSA-rx28-c24h-x234`, `GHSA-w7p6-25gg-jppr`, `GHSA-8862-65x6-997w` e `GHSA-25qv-j4h4-x525`). **Quando remover:** quando uma nova versão de `wrangler`/`miniflare` passar a declarar `ws >= 8.23.4` diretamente.
+- **`workbox-build.glob: "^15.0.14"`** — atualiza `glob` (único uso em `workbox-build@7.4.1`: `globSync` em `build/lib/get-file-details.js`) da linha `11.1.0` para `15.0.20`, corrigindo as vulnerabilidades **moderadas/baixa** de `glob` (`GHSA-3g3m-2fjr-6pw4`, `GHSA-ph72-6gx5-m2gq`, `GHSA-w4g8-mp59-hhc3`) e trazendo `minimatch@11.0.31` (corrigindo `GHSA-g3hv-75wg-m249` e `GHSA-c859-jr93-m5j4`). **Quando remover:** quando `vite-plugin-pwa`/`workbox-build` passar a declarar `glob >= 15.0.14` (e `minimatch >= 11.0.8`).
+
 ---
 
 ## 3. Verificação de Tipagem, Lint, Auditoria e Testes
