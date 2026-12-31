@@ -11,6 +11,7 @@
     "build": "vite build",
     "build:desktop": "APP_TARGET=desktop vite build",
     "build:web": "APP_TARGET=web vite build",
+    "build:web:cloudflare": "APP_TARGET=web APP_BASE_PATH=/ vite build",
     "start": "tsx server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-desktop dist-web dev-dist server.js .appimage-out",
@@ -59,6 +60,7 @@
     "tsx": "^4.21.0",
     "typescript": "5.8.3",
     "typescript-eslint": "^8.77.0",
-    "vite-plugin-pwa": "^2.0.0"
+    "vite-plugin-pwa": "^2.0.0",
+    "wrangler": "^4.177.0"
   }
 }

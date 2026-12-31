@@ -14,7 +14,7 @@ O **Isobar** é um aplicativo técnico e acadêmico de código aberto desenvolvi
 | Modalidade | Versão | Perfil |
 | --- | --- | --- |
 | **Linux AppImage Type 2 (`x86_64`)** | `2.2.0-rc.9` *(Release Candidate)* | Execução local em desktop Linux com todos os recursos necessários incorporados ao pacote e persistência em diretórios XDG. |
-| **Web PWA (navegador)** | `2.2.0-rc.9` *(Release Candidate)* | Build estático (`dist-web/`, caminho-base `/Isobar/`) com manifesto e Service Worker Workbox, preparado para implantação em hospedagem HTTPS. |
+| **Web PWA (navegador)** | `2.2.0-rc.9` *(Release Candidate)* | Build estático (`dist-web/`) com manifesto e Service Worker Workbox, com caminho-base configurável (`/` ou `/Isobar/`) para implantação em hospedagem HTTPS. |
 
 - **Repositório:** [`matheuscantalupo/Isobar`](https://github.com/matheuscantalupo/Isobar)
 - **Licença do projeto:** [MIT](./LICENSE) — bibliotecas e recursos de terceiros mantêm suas licenças originais em [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md) e [`licenses/`](./licenses/)
@@ -105,10 +105,14 @@ Se o sistema não possuir **FUSE2** (`libfuse2`), utilize:
 
 ### Web PWA (navegador)
 
-O build Web PWA gera uma aplicação estática preparada para implantação em hospedagem compatível com HTTPS, respeitando o caminho-base configurado (`/Isobar/`):
+O build Web PWA gera uma aplicação estática preparada para implantação em hospedagem compatível com HTTPS, com caminho-base configurável via `APP_BASE_PATH`:
 
 ```bash
+# Subcaminho /Isobar/ (ex.: GitHub Pages)
 npm run build:web
+
+# Raiz / (ex.: Cloudflare Workers Builds com Static Assets via wrangler.jsonc)
+bun run build:web:cloudflare
 ```
 
 O resultado é gravado em `dist-web/`, contendo manifesto web, ícones, fontes, `coolprop.wasm` e o Service Worker gerado pelo **Workbox**. Após o primeiro carregamento em ambiente HTTPS compatível, os recursos necessários ficam em cache para uso offline. Os cenários e preferências são persistidos localmente no navegador (**IndexedDB**, com fallback para `localStorage`).
@@ -152,10 +156,11 @@ Para o passo a passo completo, consulte [`BUILD.md`](./BUILD.md). Resumo dos com
 npm ci
 npm run typecheck
 npm run lint
-npm run build:desktop     # bundle offline desktop (dist-desktop/)
-npm run build:web         # bundle Web PWA (dist-web/, base /Isobar/)
-npm run package:appimage  # AppImage Type 2 em .appimage-out/
-npm run package:source    # pacote fonte reproduzível (.zip)
+npm run build:desktop        # bundle offline desktop (dist-desktop/)
+npm run build:web            # bundle Web PWA (dist-web/, base /Isobar/)
+bun run build:web:cloudflare # bundle Web PWA (dist-web/, base /)
+npm run package:appimage     # AppImage Type 2 em .appimage-out/
+npm run package:source       # pacote fonte reproduzível (.zip)
 ```
 
 ---

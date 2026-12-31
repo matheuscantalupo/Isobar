@@ -61,6 +61,7 @@ Nenhuma fonte é carregada por CDN em tempo de execução; todos os arquivos `.w
 | `vite` | `8.4.6` | **MIT** | Evan You e colaboradores | [`licenses/MIT-Vite.txt`](./licenses/MIT-Vite.txt) | Empacotador de build (`dist/`, `dist-desktop/`, `dist-web/`) e texto de dependências embutidas do Vite |
 | `@vitejs/plugin-react` | `6.4.0` | **MIT** | Evan You e colaboradores | [`licenses/MIT-VitePluginReact.txt`](./licenses/MIT-VitePluginReact.txt) | Plugin React para Vite |
 | `vite-plugin-pwa` | `2.0.0` | **MIT** | Anthony Fu e colaboradores | — | Geração do Web App Manifest e Service Worker Workbox (alvo `web` PWA) |
+| `wrangler` | `4.177.0` | **MIT OR Apache-2.0** | Cloudflare, Inc. (`https://github.com/cloudflare/workers-sdk`) | — | CLI de validação e empacotamento para Cloudflare Workers Builds com Static Assets (devDependency; não embutida nos bundles finais) |
 | `tailwindcss` | `4.3.5` | **MIT** | Tailwind Labs, Inc. | [`licenses/MIT-TailwindCSS.txt`](./licenses/MIT-TailwindCSS.txt) | Framework CSS utilitário (build-time) |
 | `@tailwindcss/vite` | `4.3.5` | **MIT** | Tailwind Labs, Inc. | [`licenses/MIT-TailwindCSSVite.txt`](./licenses/MIT-TailwindCSSVite.txt) | Integração Tailwind + Vite |
 | `lightningcss` *(transitivo Tailwind)* | `1.33.0` | **MPL-2.0** | Devon Govett / Parcel Contributors | [`licenses/MPL-2.0-LightningCSS.txt`](./licenses/MPL-2.0-LightningCSS.txt) | Compilador/minificador CSS usado exclusivamente em tempo de build |

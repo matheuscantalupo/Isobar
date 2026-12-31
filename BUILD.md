@@ -73,23 +73,38 @@ Executa `scripts/generate-icons.mjs` (rasterizador determinístico com `pngjs`, 
 
 ## 5. Build Dual: Desktop Offline (`dist-desktop/`) e Web PWA (`dist-web/`)
 
-Os dois alvos compartilham o mesmo código-fonte e se diferenciam pela variável `APP_TARGET` lida por `vite.config.ts`:
+Os alvos compartilham o mesmo código-fonte e se diferenciam pelas variáveis `APP_TARGET` e `APP_BASE_PATH` lidas por `vite.config.ts`:
 
 ```bash
 # Bundle desktop offline (base '/', outDir 'dist-desktop/', PWA desabilitado)
 npm run build:desktop
 
-# Bundle Web PWA (base '/Isobar/', outDir 'dist-web/', manifesto + Service Worker Workbox)
+# Bundle Web PWA para GitHub Pages / subcaminho (base '/Isobar/', outDir 'dist-web/', manifesto + Service Worker Workbox)
 npm run build:web
+
+# Bundle Web PWA para Cloudflare Workers Builds / raiz de domínio (base '/', outDir 'dist-web/', manifesto + Service Worker Workbox)
+bun run build:web:cloudflare
 ```
 
-| Script | `APP_TARGET` | Diretório de saída | `base` | Manifesto e Service Worker | Finalidade |
-| --- | --- | --- | --- | --- | --- |
-| `npm run build` | indefinido | `dist/` | `/` | Habilitados | Build padrão / preview local |
-| `npm run build:desktop` | `desktop` | `dist-desktop/` | `/` | Desabilitados | Conteúdo offline embutido no AppImage Type 2 |
-| `npm run build:web` | `web` | `dist-web/` | `/Isobar/` | Habilitados (Workbox) | Distribuição Web PWA (implantação estática HTTPS com caminho-base `/Isobar/`) |
+| Script | `APP_TARGET` | `APP_BASE_PATH` | Diretório de saída | `base` efetivo | Manifesto e Service Worker | Finalidade |
+| --- | --- | --- | --- | --- | --- | --- |
+| `npm run build` | indefinido | — | `dist/` | `/` | Habilitados | Build padrão / preview local |
+| `npm run build:desktop` | `desktop` | — | `dist-desktop/` | `/` | Desabilitados | Conteúdo offline embutido no AppImage Type 2 |
+| `npm run build:web` | `web` | padrão (`/Isobar/`) | `dist-web/` | `/Isobar/` | Habilitados (Workbox) | Web PWA para GitHub Pages (subcaminho `/Isobar/`) |
+| `bun run build:web:cloudflare` | `web` | `/` | `dist-web/` | `/` | Habilitados (Workbox) | Web PWA para Cloudflare Workers Builds com Static Assets (raiz `/`) |
 
 Ambos os builds empacotam localmente `IBM Plex Sans`, `JetBrains Mono`, fontes `KaTeX`, `DejaVuSans.ttf` / `DejaVuSans-Bold.ttf` (suporte Unicode offline nos PDFs) e `wasm/coolprop.wasm`. Na modalidade `web`, o limite de precache do Workbox é `12 MiB` para incluir o módulo WebAssembly.
+
+### Preparação para Cloudflare Workers Builds (Static Assets)
+
+A raiz do repositório inclui [`wrangler.jsonc`](./wrangler.jsonc) configurado exclusivamente para entrega de ativos estáticos a partir de `./dist-web` (sem Worker de backend, sem API e sem `main`), com `not_found_handling: "single-page-application"`. A validação local pode ser executada sem autenticação ou publicação remota:
+
+```bash
+bun run build:web:cloudflare
+npx wrangler deploy --dry-run
+```
+
+> Esta configuração prepara o projeto para futura implantação na Cloudflare Workers Builds, mantendo intactos o build convencional (`npm run build:web` em `/Isobar/`) e o empacotamento Linux AppImage. A execução local do comando com `--dry-run` não realiza publicação real.
 
 ---
 

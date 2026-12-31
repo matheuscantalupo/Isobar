@@ -9,11 +9,19 @@ const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 
   version: string;
 };
 
+function normalizeBasePath(raw?: string): string {
+  const trimmed = raw?.trim();
+  if (!trimmed) return '/Isobar/';
+  const withLeading = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  const withoutTrailing = withLeading.replace(/\/+$/, '');
+  return withoutTrailing.length === 0 ? '/' : `${withoutTrailing}/`;
+}
+
 export default defineConfig(({ command }) => {
   const appTarget = process.env.APP_TARGET; // 'desktop' | 'web' | undefined (preview/default)
   const isWebBuild = appTarget === 'web';
   const isDesktopBuild = appTarget === 'desktop';
-  const base = isWebBuild ? '/Isobar/' : '/';
+  const base = isWebBuild ? normalizeBasePath(process.env.APP_BASE_PATH) : '/';
   const outDir = isWebBuild ? 'dist-web' : isDesktopBuild ? 'dist-desktop' : 'dist';
   const enablePwa = !isDesktopBuild;
 
