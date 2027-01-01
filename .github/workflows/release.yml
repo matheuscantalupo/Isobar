@@ -4,9 +4,15 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versão sem o prefixo "v" (ex.: 2.2.0-rc.9) — deve corresponder exatamente a package.json'
+        required: true
+        type: string
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
   cancel-in-progress: false
 
 permissions:
@@ -22,7 +28,7 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Checkout tag
+      - name: Checkout selected ref
         uses: actions/checkout@v4
 
       - name: Setup Node.js 26
@@ -31,11 +37,79 @@ jobs:
           node-version: '26.x'
           cache: npm
 
-      - name: Verify tag matches package.json version
+      - name: Verify release version and prevent overwriting existing tag/release
+        id: release_meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           VERSION="$(node -p "require('./package.json').version")"
-          TAG="${GITHUB_REF_NAME#v}"
-          test "$TAG" = "$VERSION"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ -z "$INPUT_VERSION" ]; then
+              echo "::error::Informe a versão desejada sem o prefixo 'v' (ex.: ${VERSION})."
+              exit 1
+            fi
+            if [[ "$INPUT_VERSION" == v* ]]; then
+              echo "::error::Informe a versão sem o prefixo 'v' (recebido: '${INPUT_VERSION}'; esperado: '${VERSION}')."
+              exit 1
+            fi
+            if [ "$INPUT_VERSION" != "$VERSION" ]; then
+              echo "::error::A versão informada ('${INPUT_VERSION}') não corresponde à versão de package.json ('${VERSION}')."
+              exit 1
+            fi
+            if [ "$REF_NAME" != "main" ]; then
+              echo "::warning::Execução manual iniciada a partir da branch '${REF_NAME}' (preferencialmente utilize 'main')."
+            fi
+
+            RELEASE_TAG="v${VERSION}"
+            TARGET_SHA="$COMMIT_SHA"
+            IS_MANUAL="true"
+
+            set +e
+            git ls-remote --exit-code --tags origin "refs/tags/${RELEASE_TAG}" >/dev/null 2>&1
+            LS_RC=$?
+            set -e
+            if [ "$LS_RC" -eq 0 ]; then
+              echo "::error::A tag '${RELEASE_TAG}' já existe no repositório remoto. Abortando sem sobrescrever."
+              exit 1
+            elif [ "$LS_RC" -ne 2 ]; then
+              echo "::error::Falha ao consultar tags remotas para '${RELEASE_TAG}' (código ${LS_RC}). Abortando por segurança."
+              exit 1
+            fi
+
+            EXISTING_RELEASE_ID="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases" | RELEASE_TAG="$RELEASE_TAG" node -e "
+              const pages = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+              const hit = pages.flat().find(r => r && r.tag_name === process.env.RELEASE_TAG);
+              if (hit) process.stdout.write(String(hit.id));
+            ")"
+            if [ -n "$EXISTING_RELEASE_ID" ]; then
+              echo "::error::Já existe uma Release (id=${EXISTING_RELEASE_ID}) para '${RELEASE_TAG}' (incluindo Draft). Abortando sem sobrescrever."
+              exit 1
+            fi
+
+            echo "Modo manual validado: versão=${VERSION}, tag=${RELEASE_TAG}, branch=${REF_NAME}, target_sha=${TARGET_SHA}."
+          else
+            TAG_VERSION="${REF_NAME#v}"
+            if [ "$TAG_VERSION" != "$VERSION" ]; then
+              echo "::error::A tag '${REF_NAME}' ('${TAG_VERSION}') não corresponde à versão de package.json ('${VERSION}')."
+              exit 1
+            fi
+            RELEASE_TAG="$REF_NAME"
+            TARGET_SHA=""
+            IS_MANUAL="false"
+            echo "Modo tag validado: versão=${VERSION}, tag=${RELEASE_TAG}."
+          fi
+
+          {
+            echo "version=${VERSION}"
+            echo "tag=${RELEASE_TAG}"
+            echo "target_sha=${TARGET_SHA}"
+            echo "is_manual=${IS_MANUAL}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies & run checks
         run: |
@@ -83,15 +157,51 @@ jobs:
       - name: Upload release assets (draft by default for owner review)
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release_meta.outputs.version }}
+          RELEASE_TAG: ${{ steps.release_meta.outputs.tag }}
+          TARGET_SHA: ${{ steps.release_meta.outputs.target_sha }}
+          IS_MANUAL: ${{ steps.release_meta.outputs.is_manual }}
         run: |
-          VERSION="$(node -p "require('./package.json').version")"
-          gh release create "$GITHUB_REF_NAME" \
-            --draft \
-            --title "Isobar ${VERSION}" \
-            --generate-notes \
-            ".appimage-out/Isobar-${VERSION}-x86_64.AppImage" \
-            ".appimage-out/Isobar-${VERSION}-source.zip" \
-            ".appimage-out/Isobar-${VERSION}-SHA256SUMS.txt"
+          if [ "$IS_MANUAL" = "true" ]; then
+            set +e
+            git ls-remote --exit-code --tags origin "refs/tags/${RELEASE_TAG}" >/dev/null 2>&1
+            LS_RC=$?
+            set -e
+            if [ "$LS_RC" -eq 0 ]; then
+              echo "::error::A tag '${RELEASE_TAG}' passou a existir no repositório remoto antes do upload. Abortando sem sobrescrever."
+              exit 1
+            elif [ "$LS_RC" -ne 2 ]; then
+              echo "::error::Falha ao reconfirmar tags remotas para '${RELEASE_TAG}' (código ${LS_RC}). Abortando por segurança."
+              exit 1
+            fi
+
+            EXISTING_RELEASE_ID="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases" | RELEASE_TAG="$RELEASE_TAG" node -e "
+              const pages = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+              const hit = pages.flat().find(r => r && r.tag_name === process.env.RELEASE_TAG);
+              if (hit) process.stdout.write(String(hit.id));
+            ")"
+            if [ -n "$EXISTING_RELEASE_ID" ]; then
+              echo "::error::Já existe uma Release (id=${EXISTING_RELEASE_ID}) para '${RELEASE_TAG}' (incluindo Draft). Abortando sem sobrescrever."
+              exit 1
+            fi
+
+            gh release create "$RELEASE_TAG" \
+              --target "$TARGET_SHA" \
+              --draft \
+              --title "Isobar ${VERSION}" \
+              --generate-notes \
+              ".appimage-out/Isobar-${VERSION}-x86_64.AppImage" \
+              ".appimage-out/Isobar-${VERSION}-source.zip" \
+              ".appimage-out/Isobar-${VERSION}-SHA256SUMS.txt"
+          else
+            gh release create "$RELEASE_TAG" \
+              --draft \
+              --title "Isobar ${VERSION}" \
+              --generate-notes \
+              ".appimage-out/Isobar-${VERSION}-x86_64.AppImage" \
+              ".appimage-out/Isobar-${VERSION}-source.zip" \
+              ".appimage-out/Isobar-${VERSION}-SHA256SUMS.txt"
+          fi
 
       - name: Upload Web PWA artifact (1-day retention, only when ENABLE_PAGES=true)
         if: vars.ENABLE_PAGES == 'true'
